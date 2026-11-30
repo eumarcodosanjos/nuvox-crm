@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { LoginCRM } from "@/components/layout/LoginCRM";
 import Dashboard from "@/pages/Dashboard";
 
 const EmBreve = lazy(() => import("@/pages/EmBreve"));
@@ -15,7 +16,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route element={<AppLayout />}>
+        <Route element={<LoginCRM><AppLayout /></LoginCRM>}>
           <Route path="/dashboard" element={<Dashboard />} />
           <Route
             path="/leads"

@@ -88,7 +88,8 @@ type MensagemMeta = {
   timestamp?: string;
   type?: string;
   text?: { body?: string };
-  image?: { caption?: string };
+  image?: { id?: string; caption?: string };
+  audio?: { id?: string };
   video?: { caption?: string };
   document?: { caption?: string; filename?: string };
   button?: { text?: string };
@@ -154,11 +155,12 @@ export async function receberWebhook(req: Request): Promise<Response> {
         if (!m.id || !m.from || !/^\d{8,15}$/.test(m.from)) continue;
         const contato = v.contacts?.find((c) => c.wa_id === m.from);
         const leadId = await leadDoTelefone(m.from, contato?.profile?.name);
+        const midia = m.type === "image" ? m.image?.id : m.type === "audio" ? m.audio?.id : undefined;
         await consultar(
-          `INSERT INTO mensagens_whatsapp (wamid, lead_id, telefone, direcao, tipo, texto, status, criado_em)
-           VALUES (?, ?, ?, 'entrada', ?, ?, 'recebida', ?)
+          `INSERT INTO mensagens_whatsapp (wamid, lead_id, telefone, direcao, tipo, texto, status, criado_em, midia_id)
+           VALUES (?, ?, ?, 'entrada', ?, ?, 'recebida', ?, ?)
            ON CONFLICT (wamid) DO NOTHING`,
-          [m.id, leadId, m.from, (m.type ?? "desconhecido").slice(0, 30), textoDe(m), isoDe(m.timestamp)],
+          [m.id, leadId, m.from, (m.type ?? "desconhecido").slice(0, 30), textoDe(m), isoDe(m.timestamp), midia && /^\d{1,32}$/.test(midia) ? midia : null],
         );
       }
 
@@ -237,6 +239,13 @@ async function leadDoTelefone(waId: string, nomePerfil?: string): Promise<number
 
 /* ── Conversas (tela do CRM) ───────────────────────────────────── */
 
+export async function contarNaoLidas(): Promise<number> {
+  const [resultado] = await consultar<{ total: number }>(
+    "SELECT count(*) AS total FROM mensagens_whatsapp WHERE direcao = 'entrada' AND lida_no_crm = 0",
+  );
+  return Number(resultado?.total ?? 0);
+}
+
 export async function listarConversas(): Promise<ConversaWhatsapp[]> {
   const linhas = await consultar<{
     telefone: string;
@@ -289,17 +298,19 @@ export async function mensagensDaConversa(telefone: string): Promise<MensagemWha
     direcao: "entrada" | "saida";
     tipo: string;
     texto: string | null;
+    midia_id: string | null;
     status: StatusWhatsapp;
     erro: string | null;
     criado_em: string;
   }>(
-    `SELECT id, direcao, tipo, texto, status, erro, criado_em
+    `SELECT id, direcao, tipo, texto, midia_id, status, erro, criado_em
        FROM (SELECT * FROM mensagens_whatsapp WHERE telefone = ? ORDER BY criado_em DESC, id DESC LIMIT 300)
       ORDER BY criado_em ASC, id ASC`,
     [telefone],
   );
   return linhas.map((m) => ({
     id: m.id,
+    temMidia: Boolean(m.midia_id),
     direcao: m.direcao,
     tipo: m.tipo,
     texto: m.texto,
@@ -307,6 +318,45 @@ export async function mensagensDaConversa(telefone: string): Promise<MensagemWha
     erro: m.erro,
     criadoEm: m.criado_em,
   }));
+}
+
+const TIPOS_MIDIA: Record<string, string[]> = {
+  image: ["image/jpeg", "image/png"],
+  audio: ["audio/aac", "audio/amr", "audio/mpeg", "audio/mp4", "audio/ogg"],
+};
+
+export async function abrirMidia(telefone: string, id: number): Promise<Response> {
+  const [mensagem] = await consultar<{ midia_id: string; tipo: string }>(
+    "SELECT midia_id, tipo FROM mensagens_whatsapp WHERE id = ? AND telefone = ? AND direcao = 'entrada' AND midia_id IS NOT NULL",
+    [id, telefone],
+  );
+  const tipos = mensagem && TIPOS_MIDIA[mensagem.tipo];
+  if (!mensagem || !tipos) throw new ErroWhatsapp("Mídia não encontrada.", 404);
+  const token = variavel("WHATSAPP_TOKEN");
+  const numeroId = variavel("WHATSAPP_PHONE_NUMBER_ID");
+  if (!token || !numeroId) throw new ErroWhatsapp("WhatsApp ainda não configurado no servidor.", 503);
+
+  const versao = variavel("WHATSAPP_GRAPH_VERSION") || VERSAO_PADRAO;
+  const url = new URL(`https://graph.facebook.com/${encodeURIComponent(versao)}/${encodeURIComponent(mensagem.midia_id)}`);
+  url.searchParams.set("phone_number_id", numeroId);
+  const opcoes: RequestInit = { headers: { Authorization: `Bearer ${token}` }, redirect: "error" };
+  const meta = await fetch(url, opcoes);
+  if (meta.status === 404 || meta.status === 410) throw new ErroWhatsapp("Mídia indisponível.", 404);
+  if (!meta.ok) throw new ErroWhatsapp("Não foi possível abrir a mídia do WhatsApp.", 502);
+  const dados = (await meta.json().catch(() => null)) as { url?: string } | null;
+  const download = dados?.url ? URL.parse(dados.url) : null;
+  if (!download || download.origin !== "https://lookaside.fbsbx.com") {
+    throw new ErroWhatsapp("Endereço de mídia inválido.", 502);
+  }
+  const arquivo = await fetch(download, opcoes);
+  const contentType = arquivo.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase();
+  if (!arquivo.ok || !arquivo.body || !contentType || !tipos.includes(contentType)) {
+    await arquivo.body?.cancel();
+    throw new ErroWhatsapp("Mídia indisponível.", 502);
+  }
+  return new Response(arquivo.body, {
+    headers: { "Content-Type": contentType, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" },
+  });
 }
 
 export async function marcarComoLidas(telefone: string): Promise<void> {

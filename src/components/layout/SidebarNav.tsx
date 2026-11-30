@@ -17,6 +17,7 @@ import {
 import { InstalarApp } from "@/components/app/InstalarApp";
 import { Icone } from "@/components/marca/Icone";
 import { NuvoxLogo } from "@/components/marca/NuvoxLogo";
+import { useNaoLidasWhatsapp } from "@/hooks/useWhatsapp";
 import { USUARIO } from "@/lib/usuario";
 import { cn } from "@/lib/utils";
 
@@ -31,7 +32,7 @@ export const ITENS_MENU: { rota: string; rotulo: string; icone: LucideIcon }[] =
   { rota: "/relatorios", rotulo: "Relatórios", icone: TrendingUp },
 ];
 
-function Itens({ aoNavegar }: { aoNavegar?: () => void }) {
+function Itens({ aoNavegar, naoLidas }: { aoNavegar?: () => void; naoLidas: number }) {
   return (
     <ul className="flex flex-col gap-1">
       {ITENS_MENU.map(({ rota, rotulo, icone }) => (
@@ -48,6 +49,14 @@ function Itens({ aoNavegar }: { aoNavegar?: () => void }) {
           >
             <Icone icone={icone} className="size-[18px]" />
             {rotulo}
+            {rota === "/conversas" && naoLidas > 0 && (
+              <span className="ml-auto min-w-6 shrink-0 rounded-full bg-limao px-1.5 text-center text-xs font-semibold leading-6 text-podio">
+                <span aria-hidden>{naoLidas > 99 ? "99+" : naoLidas}</span>
+                <span className="sr-only">
+                  {naoLidas} {naoLidas === 1 ? "mensagem não lida" : "mensagens não lidas"}
+                </span>
+              </span>
+            )}
           </NavLink>
         </li>
       ))}
@@ -74,19 +83,26 @@ function Usuario() {
 }
 
 /** Conteúdo do menu, igual no computador (barra fixa) e no celular (gaveta). */
-function ConteudoMenu({ aoNavegar }: { aoNavegar?: () => void }) {
+function ConteudoMenu({ aoNavegar, naoLidas }: { aoNavegar?: () => void; naoLidas: number }) {
   return (
     <>
       <nav aria-label="Principal" className="flex-1 overflow-y-auto">
-        <Itens aoNavegar={aoNavegar} />
+        <Itens aoNavegar={aoNavegar} naoLidas={naoLidas} />
       </nav>
       <InstalarApp className="mb-4 w-full" />
       <Usuario />
+      {import.meta.env.PROD && (
+        <form action="/api/auth/logout" method="post">
+          <button className="mt-2 min-h-11 text-sm text-apoio hover:text-tatame" type="submit">Sair</button>
+        </form>
+      )}
     </>
   );
 }
 
 export function SidebarNav() {
+  const { data } = useNaoLidasWhatsapp();
+  const naoLidas = data?.total ?? 0;
   const [aberto, setAberto] = useState(false);
   const { pathname } = useLocation();
   useEffect(() => setAberto(false), [pathname]);
@@ -107,7 +123,7 @@ export function SidebarNav() {
         <NavLink to="/dashboard" className="mb-8 flex min-h-11 items-center px-1" aria-label="Nuvox CRM — Dashboard">
           <NuvoxLogo compacto />
         </NavLink>
-        <ConteudoMenu />
+        <ConteudoMenu naoLidas={naoLidas} />
       </aside>
 
       {/* Celular/tablet: barra do topo + menu lateral (gaveta) que desliza da esquerda */}
@@ -150,7 +166,7 @@ export function SidebarNav() {
                   <Icone icone={X} className="size-5" />
                 </Dialog.Close>
               </div>
-              <ConteudoMenu aoNavegar={() => setAberto(false)} />
+              <ConteudoMenu aoNavegar={() => setAberto(false)} naoLidas={naoLidas} />
             </Dialog.Content>
           </Dialog.Portal>
         </Dialog.Root>

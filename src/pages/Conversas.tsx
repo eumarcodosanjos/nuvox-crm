@@ -310,7 +310,8 @@ function Balao({ mensagem: m }: { mensagem: MensagemWhatsapp }) {
         m.status === "falhou" && "border border-alerta",
       )}
     >
-      <p className="whitespace-pre-wrap break-words text-sm">{conteudo(m.tipo, m.texto)}</p>
+      <MidiaWhatsapp mensagem={m} />
+      {(m.texto || !m.temMidia) && <p className="whitespace-pre-wrap break-words text-sm">{conteudo(m.tipo, m.texto)}</p>}
       <p className={cn("num mt-1 flex items-center justify-end gap-1 text-[10px]", minha ? "text-podio/60" : "text-apoio")}>
         {horario(m.criadoEm)}
         {minha && (
@@ -323,4 +324,19 @@ function Balao({ mensagem: m }: { mensagem: MensagemWhatsapp }) {
       {m.erro && <p className="mt-1 text-[11px] text-alerta">{m.erro}</p>}
     </div>
   );
+}
+
+function MidiaWhatsapp({ mensagem }: { mensagem: MensagemWhatsapp }) {
+  const { telefone } = useParams();
+  const [indisponivel, setIndisponivel] = useState(false);
+  if (!mensagem.temMidia || !telefone) return null;
+  const src = `/api/whatsapp/conversas/${encodeURIComponent(telefone)}/midias/${mensagem.id}`;
+  if (indisponivel) return <p className="text-sm">Mídia indisponível</p>;
+  if (mensagem.tipo === "image") {
+    return <img src={src} alt={mensagem.texto || "Foto enviada pelo WhatsApp"} loading="lazy" className="max-h-80 w-auto object-contain" onError={() => setIndisponivel(true)} />;
+  }
+  if (mensagem.tipo === "audio") {
+    return <audio src={src} controls preload="none" aria-label="Áudio enviado pelo WhatsApp" className="max-w-full" onError={() => setIndisponivel(true)} />;
+  }
+  return null;
 }

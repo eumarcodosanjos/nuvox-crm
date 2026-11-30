@@ -5,6 +5,7 @@
  */
 import { definirAmbiente } from "../server/config.js";
 import { tratar } from "../server/rotas.js";
+import { autorizarCRM } from "./auth.js";
 
 export default {
   async fetch(request: Request, env: Record<string, unknown>): Promise<Response> {
@@ -12,6 +13,11 @@ export default {
     const { pathname } = new URL(request.url);
     if (pathname !== "/api" && !pathname.startsWith("/api/")) {
       return new Response("Nuvox CRM API", { status: 404 });
+    }
+    const rota = pathname.replace(/^\/api\/+/, "/api/").replace(/\/+$/, "");
+    if (rota !== "/api/whatsapp/webhook" && !rota.startsWith("/api/integracoes/kime/")) {
+      const negada = await autorizarCRM(request, env, rota);
+      if (negada) return negada;
     }
     return tratar(request);
   },
