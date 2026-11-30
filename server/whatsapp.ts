@@ -237,6 +237,13 @@ async function leadDoTelefone(waId: string, nomePerfil?: string): Promise<number
 
 /* ── Conversas (tela do CRM) ───────────────────────────────────── */
 
+export async function contarNaoLidas(): Promise<number> {
+  const [resultado] = await consultar<{ total: number }>(
+    "SELECT count(*) AS total FROM mensagens_whatsapp WHERE direcao = 'entrada' AND lida_no_crm = 0",
+  );
+  return Number(resultado?.total ?? 0);
+}
+
 export async function listarConversas(): Promise<ConversaWhatsapp[]> {
   const linhas = await consultar<{
     telefone: string;

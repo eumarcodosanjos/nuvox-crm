@@ -11,6 +11,14 @@ export function useConversas() {
   });
 }
 
+export function useNaoLidasWhatsapp() {
+  return useQuery({
+    queryKey: ["whatsapp", "nao-lidas"],
+    queryFn: () => api<{ total: number }>("whatsapp/nao-lidas"),
+    refetchInterval: 15_000,
+  });
+}
+
 /** Mensagens de uma conversa aberta; atualiza a cada 5 s. */
 export function useMensagens(telefone: string | null) {
   return useQuery({
@@ -25,7 +33,11 @@ export function useMarcarLidas() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (telefone: string) => api<{ ok: true }>(`whatsapp/conversas/${telefone}/lidas`, { method: "POST" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] }),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] }),
+        qc.invalidateQueries({ queryKey: ["whatsapp", "nao-lidas"] }),
+      ]),
   });
 }
 
