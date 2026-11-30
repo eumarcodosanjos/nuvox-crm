@@ -91,6 +91,11 @@ function ConteudoMenu({ aoNavegar, naoLidas }: { aoNavegar?: () => void; naoLida
       </nav>
       <InstalarApp className="mb-4 w-full" />
       <Usuario />
+      {import.meta.env.PROD && (
+        <form action="/api/auth/logout" method="post">
+          <button className="mt-2 min-h-11 text-sm text-apoio hover:text-tatame" type="submit">Sair</button>
+        </form>
+      )}
     </>
   );
 }
