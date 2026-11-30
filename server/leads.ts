@@ -3,7 +3,7 @@
  */
 import { valorNegocio } from "../src/lib/negocio.js";
 import { CARGOS_OPCOES, ORIGENS_OPCOES, REDES_OPCOES, TIPOS, UFS } from "../src/lib/opcoes.js";
-import type { Etapa, LeadDetalhe, LeadEdicao, LeadLista, NomeProduto, NovoLead } from "../src/lib/tipos.js";
+import type { Etapa, LeadDetalhe, LeadEdicao, LeadLista, NegocioLead, NomeProduto, NovoLead } from "../src/lib/tipos.js";
 import { consultar } from "./db.js";
 import { moverNegocio } from "./pipeline.js";
 
@@ -29,44 +29,57 @@ export async function listarLeads(): Promise<LeadLista[]> {
     produto: NomeProduto | null;
     produto_cor: string | null;
   }>(
-    `SELECT l.id, l.nome, l.organizacao, l.tipo, l.origem, l.telefone, l.email, l.municipio, l.uf, l.created_at,
+    `WITH ultimos AS (
+       SELECT n.*, ROW_NUMBER() OVER (PARTITION BY lead_id, produto_id ORDER BY created_at DESC, id DESC) AS posicao
+         FROM negocios n
+     )
+     SELECT l.id, l.nome, l.organizacao, l.tipo, l.origem, l.telefone, l.email, l.municipio, l.uf, l.created_at,
             (SELECT telefone FROM mensagens_whatsapp WHERE lead_id = l.id ORDER BY criado_em DESC, id DESC LIMIT 1) AS conversa,
             n.id AS negocio_id, n.etapa, n.valor_implantacao, n.valor_mensal, n.valor_avulso,
             n.produto_id, pr.nome AS produto, pr.cor AS produto_cor
        FROM leads l
-       LEFT JOIN negocios n ON n.id = (
-            SELECT id FROM negocios WHERE lead_id = l.id ORDER BY created_at DESC, id DESC LIMIT 1)
+       LEFT JOIN ultimos n ON n.lead_id = l.id AND n.posicao = 1
        LEFT JOIN produtos pr ON pr.id = n.produto_id
-      ORDER BY l.created_at DESC, l.id DESC`,
+      ORDER BY l.created_at DESC, l.id DESC, n.created_at DESC, n.id DESC`,
   );
-  return linhas.map((l) => ({
-    id: l.id,
-    nome: l.nome,
-    organizacao: l.organizacao,
-    tipo: l.tipo,
-    origem: l.origem,
-    telefone: l.telefone,
-    email: l.email,
-    municipio: l.municipio,
-    uf: l.uf,
-    criadoEm: l.created_at,
-    conversaWhatsapp: l.conversa,
-    negocio:
-      l.negocio_id != null && l.etapa && l.produto_id != null
-        ? {
-            id: l.negocio_id,
-            etapa: l.etapa,
-            valor: valorNegocio({
-              valor_implantacao: l.valor_implantacao ?? 0,
-              valor_mensal: l.valor_mensal ?? 0,
-              valor_avulso: l.valor_avulso ?? 0,
-            }),
-            produtoId: l.produto_id,
-            produto: l.produto ?? "",
-            produtoCor: l.produto_cor ?? "#B5B5B0",
-          }
-        : null,
-  }));
+  const leads = new Map<number, LeadLista & { negocios: NegocioLead[] }>();
+  for (const l of linhas) {
+    let lead = leads.get(l.id);
+    if (!lead) {
+      lead = {
+        id: l.id,
+        nome: l.nome,
+        organizacao: l.organizacao,
+        tipo: l.tipo,
+        origem: l.origem,
+        telefone: l.telefone,
+        email: l.email,
+        municipio: l.municipio,
+        uf: l.uf,
+        criadoEm: l.created_at,
+        conversaWhatsapp: l.conversa,
+        negocio: null,
+        negocios: [],
+      };
+      leads.set(l.id, lead);
+    }
+    if (l.negocio_id == null || !l.etapa || l.produto_id == null) continue;
+    const negocio = {
+      id: l.negocio_id,
+      etapa: l.etapa,
+      valor: valorNegocio({
+        valor_implantacao: l.valor_implantacao ?? 0,
+        valor_mensal: l.valor_mensal ?? 0,
+        valor_avulso: l.valor_avulso ?? 0,
+      }),
+      produtoId: l.produto_id,
+      produto: l.produto ?? "",
+      produtoCor: l.produto_cor ?? "#B5B5B0",
+    };
+    lead.negocio ??= negocio;
+    lead.negocios.push(negocio);
+  }
+  return [...leads.values()];
 }
 
 /* ── Validação ─────────────────────────────────────────────────── */

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { useLeads } from "@/hooks/useLeads";
 import { useProdutoSelecionado } from "@/hooks/useProdutos";
 import { moeda, normalizar, plural } from "@/lib/formato";
+import { negocioDoLead } from "@/lib/negocio";
 import type { LeadLista } from "@/lib/tipos";
 
 const curto = (nome: string) => nome.replace(/^Nuvox\s+/i, "");
@@ -60,13 +61,15 @@ export default function Leads() {
 
   const filtrados = useMemo(() => {
     const termo = normalizar(busca.trim());
-    return (leads ?? []).filter(
-      (l) =>
-        (produto == null || l.negocio?.produtoId === produto) &&
-        (!termo ||
-          normalizar(`${l.nome} ${l.organizacao ?? ""} ${l.email ?? ""} ${l.municipio ?? ""}`).includes(termo) ||
-          (!!l.telefone && termo.replace(/\D/g, "").length >= 4 && l.telefone.replace(/\D/g, "").includes(termo.replace(/\D/g, "")))),
-    );
+    const telefone = termo.replace(/\D/g, "");
+    return (leads ?? []).flatMap((l) => {
+      const negocio = negocioDoLead(l, produto);
+      if (produto != null && !negocio) return [];
+      const corresponde = !termo ||
+        normalizar(`${l.nome} ${l.organizacao ?? ""} ${l.email ?? ""} ${l.municipio ?? ""}`).includes(termo) ||
+        (telefone.length >= 4 && l.telefone?.replace(/\D/g, "").includes(telefone));
+      return corresponde ? [{ ...l, negocio }] : [];
+    });
   }, [leads, busca, produto]);
 
   return (
