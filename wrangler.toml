@@ -8,6 +8,9 @@ compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 preview_urls = false
+# Não apaga as variáveis criadas no painel da Cloudflare a cada publicação
+# (sem isto, todo deploy remove as do tipo "Texto"; os "Segredos" nunca são apagados).
+keep_vars = true
 
 # Roda o Worker perto do banco (D1 fica no leste dos EUA), não perto do usuário:
 # várias consultas por tela ficam rápidas.
