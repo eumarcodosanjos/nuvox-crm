@@ -62,6 +62,8 @@ export interface LeadLista {
   municipio: string | null;
   uf: string | null;
   criadoEm: string;
+  /** Telefone da conversa do WhatsApp com a Nuvox (formato da Meta), se já houve mensagem. */
+  conversaWhatsapp: string | null;
   negocio: { id: number; etapa: Etapa; valor: number; produtoId: number; produto: NomeProduto; produtoCor: string } | null;
 }
 
@@ -200,6 +202,7 @@ export interface ConversaWhatsapp {
   leadNome: string | null;
   organizacao: string | null;
   /** Produto do negócio mais recente do lead (escolhido no menu ou no CRM). */
+  produtoId: number | null;
   produto: string | null;
   produtoCor: string | null;
   ultimaEm: string;

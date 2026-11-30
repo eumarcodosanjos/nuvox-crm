@@ -19,6 +19,7 @@ export async function listarLeads(): Promise<LeadLista[]> {
     municipio: string | null;
     uf: string | null;
     created_at: string;
+    conversa: string | null;
     negocio_id: number | null;
     etapa: Etapa | null;
     valor_implantacao: number | null;
@@ -29,6 +30,7 @@ export async function listarLeads(): Promise<LeadLista[]> {
     produto_cor: string | null;
   }>(
     `SELECT l.id, l.nome, l.organizacao, l.tipo, l.origem, l.telefone, l.email, l.municipio, l.uf, l.created_at,
+            (SELECT telefone FROM mensagens_whatsapp WHERE lead_id = l.id ORDER BY criado_em DESC, id DESC LIMIT 1) AS conversa,
             n.id AS negocio_id, n.etapa, n.valor_implantacao, n.valor_mensal, n.valor_avulso,
             n.produto_id, pr.nome AS produto, pr.cor AS produto_cor
        FROM leads l
@@ -48,6 +50,7 @@ export async function listarLeads(): Promise<LeadLista[]> {
     municipio: l.municipio,
     uf: l.uf,
     criadoEm: l.created_at,
+    conversaWhatsapp: l.conversa,
     negocio:
       l.negocio_id != null && l.etapa && l.produto_id != null
         ? {

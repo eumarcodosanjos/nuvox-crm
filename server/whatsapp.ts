@@ -549,13 +549,14 @@ export async function listarConversas(): Promise<ConversaWhatsapp[]> {
     lead_id: number | null;
     lead_nome: string | null;
     organizacao: string | null;
+    produto_id: number | null;
     produto: string | null;
     produto_cor: string | null;
   }>(
     `SELECT t.telefone, t.ultima_em, t.ultima_entrada, t.nao_lidas,
             u.texto AS ultimo_texto, u.tipo AS ultimo_tipo, u.direcao AS ultima_direcao,
             l.id AS lead_id, l.nome AS lead_nome, l.organizacao,
-            pr.nome AS produto, pr.cor AS produto_cor
+            pr.id AS produto_id, pr.nome AS produto, pr.cor AS produto_cor
        FROM (SELECT telefone,
                     max(criado_em) AS ultima_em,
                     max(CASE WHEN direcao = 'entrada' THEN criado_em END) AS ultima_entrada,
@@ -579,6 +580,7 @@ export async function listarConversas(): Promise<ConversaWhatsapp[]> {
     leadId: c.lead_id,
     leadNome: c.lead_nome,
     organizacao: c.organizacao,
+    produtoId: c.produto_id,
     produto: c.produto,
     produtoCor: c.produto_cor,
     ultimaEm: c.ultima_em,

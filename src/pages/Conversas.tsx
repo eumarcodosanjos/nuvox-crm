@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   Activity,
   ArrowLeft,
@@ -9,6 +9,7 @@ import {
   FileText,
   Mic,
   Paperclip,
+  Plus,
   Search,
   SendHorizontal,
   Trash2,
@@ -16,6 +17,11 @@ import {
   UserRound,
 } from "lucide-react";
 import { CabecalhoPagina } from "@/components/app/CabecalhoPagina";
+import { FiltroProduto } from "@/components/app/FiltroProduto";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { numeroWhatsapp } from "@/components/whatsapp/BotaoWhatsapp";
+import { useLeads } from "@/hooks/useLeads";
+import { useProdutoSelecionado } from "@/hooks/useProdutos";
 import { Erro, SkeletonLinhas, Vazio } from "@/components/dashboard/Estados";
 import { Icone } from "@/components/marca/Icone";
 import { PainelIntegracao } from "@/components/whatsapp/PainelIntegracao";
@@ -64,20 +70,46 @@ export default function Conversas() {
   const { telefone } = useParams<{ telefone?: string }>();
   const { data: conversas, isPending, isError, error, refetch } = useConversas();
   const [busca, setBusca] = useState("");
+  const [produto] = useProdutoSelecionado();
+  const [params, setParams] = useSearchParams();
+  const situacao = lerSituacao(params.get("situacao"));
+  const mudarSituacao = (s: Situacao) =>
+    setParams(
+      (atual) => {
+        const novo = new URLSearchParams(atual);
+        if (s === "todas") novo.delete("situacao");
+        else novo.set("situacao", s);
+        return novo;
+      },
+      { replace: true },
+    );
+  const [novaAberta, setNovaAberta] = useState(false);
+  // Filtros vão junto quando abre uma conversa (não se perdem ao voltar).
+  const { search } = useLocation();
+  const filtrosNaUrl = new URLSearchParams(search);
+  filtrosNaUrl.delete("lead");
+  const sufixo = filtrosNaUrl.toString() ? `?${filtrosNaUrl}` : "";
   // Diagnóstico da ligação com a Meta: abre sozinho enquanto não há nenhuma conversa.
   const [verStatus, setVerStatus] = useState<boolean | null>(null);
   const statusAberto = verStatus ?? (conversas != null && conversas.length === 0);
 
-  const filtradas = useMemo(() => {
+  // Busca e produto primeiro; a situação por último, para os contadores refletirem a busca e o produto.
+  const base = useMemo(() => {
     const termo = normalizar(busca.trim());
     const digitos = busca.replace(/\D/g, "");
     return (conversas ?? []).filter(
       (c) =>
-        !termo ||
-        normalizar(`${c.leadNome ?? ""} ${c.organizacao ?? ""}`).includes(termo) ||
-        (digitos.length >= 4 && c.telefone.includes(digitos)),
+        (produto == null || c.produtoId === produto) &&
+        (!termo ||
+          normalizar(`${c.leadNome ?? ""} ${c.organizacao ?? ""} ${c.produto ?? ""}`).includes(termo) ||
+          (digitos.length >= 4 && c.telefone.includes(digitos))),
     );
-  }, [conversas, busca]);
+  }, [conversas, busca, produto]);
+  const contagem = useMemo(
+    () => Object.fromEntries(SITUACOES.map((s) => [s.valor, base.filter(s.filtro).length])) as Record<Situacao, number>,
+    [base],
+  );
+  const filtradas = useMemo(() => base.filter(SITUACOES.find((s) => s.valor === situacao)!.filtro), [base, situacao]);
 
   const aberta = conversas?.find((c) => c.telefone === telefone) ?? null;
 
@@ -86,7 +118,7 @@ export default function Conversas() {
       {/* No celular, com uma conversa aberta, o cabeçalho da página dá lugar ao da conversa */}
       <div className={cn(telefone && "max-lg:hidden")}>
         <CabecalhoPagina sobretitulo={<span className="rotulo">Comercial</span>} titulo="Conversas">
-          <label className="relative flex-1 sm:w-72 sm:flex-none">
+          <label className="relative basis-full sm:w-72 sm:basis-auto">
             <span className="sr-only">Buscar conversa</span>
             <Icone icone={Search} className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-apoio" />
             <input
@@ -99,10 +131,18 @@ export default function Conversas() {
           </label>
           <button
             type="button"
+            onClick={() => setNovaAberta(true)}
+            className="flex min-h-11 flex-1 items-center justify-center gap-2 bg-limao px-3 font-titulo text-[12px] text-podio hover:bg-[#c4ef2d] sm:flex-none"
+          >
+            <Icone icone={Plus} className="size-4" strokeWidth={3} />
+            Nova conversa
+          </button>
+          <button
+            type="button"
             onClick={() => setVerStatus(!statusAberto)}
             aria-pressed={statusAberto}
             className={cn(
-              "flex min-h-11 items-center gap-2 border px-3 text-[11px] font-semibold uppercase tracking-rotulo",
+              "flex min-h-11 items-center justify-center gap-2 border px-3 text-[11px] font-semibold uppercase tracking-rotulo",
               statusAberto ? "border-tatame bg-tatame text-podio" : "border-borda text-tatame hover:border-tatame",
             )}
           >
@@ -114,6 +154,39 @@ export default function Conversas() {
 
       <div className={cn(telefone && "max-lg:hidden")}>
         <PainelIntegracao aberto={statusAberto} />
+      </div>
+
+      <div className={cn("flex flex-col gap-3", telefone && "max-lg:hidden")}>
+        <FiltroProduto />
+        <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+          <div role="group" aria-label="Filtrar por situação" className="flex w-max border border-borda">
+            {SITUACOES.map((s) => {
+              const ativo = s.valor === situacao;
+              return (
+                <button
+                  key={s.valor}
+                  type="button"
+                  aria-pressed={ativo}
+                  onClick={() => mudarSituacao(s.valor)}
+                  className={cn(
+                    "flex min-h-11 items-center gap-2 px-3.5 text-[11px] font-semibold uppercase tracking-rotulo transition-colors",
+                    ativo ? "bg-tatame text-podio" : "text-apoio hover:text-tatame",
+                  )}
+                >
+                  {s.rotulo}
+                  <span
+                    className={cn(
+                      "num min-w-5 px-1 text-center font-bold tracking-normal",
+                      ativo ? "text-podio" : s.destaque && contagem[s.valor] > 0 ? "bg-limao text-podio" : "text-degrau-2",
+                    )}
+                  >
+                    {contagem[s.valor]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
@@ -130,12 +203,12 @@ export default function Conversas() {
           ) : conversas.length === 0 ? (
             <Vazio>Nenhuma conversa ainda. Quando o WhatsApp estiver ligado, as mensagens aparecem aqui.</Vazio>
           ) : filtradas.length === 0 ? (
-            <Vazio>Nenhuma conversa com essa busca.</Vazio>
+            <Vazio>{situacao === "todas" ? "Nenhuma conversa com esse filtro." : "Nada aqui por enquanto."}</Vazio>
           ) : (
             <ul className="divide-y divide-borda border border-borda bg-superficie">
               {filtradas.map((c) => (
                 <li key={c.telefone}>
-                  <ItemConversa conversa={c} ativa={c.telefone === telefone} />
+                  <ItemConversa conversa={c} ativa={c.telefone === telefone} sufixo={sufixo} />
                 </li>
               ))}
             </ul>
@@ -151,15 +224,113 @@ export default function Conversas() {
           </div>
         )}
       </div>
+      <NovaConversa aberta={novaAberta} aoMudar={setNovaAberta} sufixo={sufixo} />
     </div>
   );
 }
 
-function ItemConversa({ conversa: c, ativa }: { conversa: ConversaWhatsapp; ativa: boolean }) {
+type Situacao = "todas" | "nao_lidas" | "aguardando" | "sem_produto";
+
+const SITUACOES: { valor: Situacao; rotulo: string; destaque?: boolean; filtro: (c: ConversaWhatsapp) => boolean }[] = [
+  { valor: "todas", rotulo: "Todas", filtro: () => true },
+  { valor: "nao_lidas", rotulo: "Não lidas", destaque: true, filtro: (c) => c.naoLidas > 0 },
+  // Cliente falou por último e a janela de 24 h ainda está aberta: está esperando você.
+  { valor: "aguardando", rotulo: "Aguardando resposta", destaque: true, filtro: (c) => c.ultimaDirecao === "entrada" && c.janelaAberta },
+  { valor: "sem_produto", rotulo: "Sem produto", filtro: (c) => c.produtoId == null },
+];
+
+const lerSituacao = (v: string | null): Situacao =>
+  v === "nao_lidas" || v === "aguardando" || v === "sem_produto" ? v : "todas";
+
+/** Escolher um lead (por nome, organização ou telefone) e abrir a conversa com ele no CRM. */
+function NovaConversa({ aberta, aoMudar, sufixo }: { aberta: boolean; aoMudar: (v: boolean) => void; sufixo: string }) {
+  const navigate = useNavigate();
+  const { data: leads, isPending, isError, error } = useLeads();
+  const [termo, setTermo] = useState("");
+
+  const resultados = useMemo(() => {
+    const t = normalizar(termo.trim());
+    const d = termo.replace(/\D/g, "");
+    return (leads ?? [])
+      .filter(
+        (l) =>
+          !t ||
+          normalizar(`${l.nome} ${l.organizacao ?? ""} ${l.municipio ?? ""}`).includes(t) ||
+          (d.length >= 4 && (l.telefone ?? "").replace(/\D/g, "").includes(d)),
+      )
+      .slice(0, 40);
+  }, [leads, termo]);
+
+  function abrir(id: number, numero: string) {
+    aoMudar(false);
+    setTermo("");
+    const extra = sufixo ? `&${sufixo.slice(1)}` : "";
+    navigate(`/conversas/${numero}?lead=${id}${extra}`);
+  }
+
+  return (
+    <Dialog open={aberta} onOpenChange={aoMudar}>
+      <DialogContent className="max-w-lg p-5 sm:p-6">
+        <DialogTitle>Nova conversa</DialogTitle>
+        <DialogDescription>Escolha o lead. Se ele ainda não conversou com a Nuvox, você inicia com um modelo aprovado.</DialogDescription>
+        <label className="relative mt-4 block">
+          <span className="sr-only">Buscar lead</span>
+          <Icone icone={Search} className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-apoio" />
+          <input
+            autoFocus
+            type="search"
+            value={termo}
+            onChange={(e) => setTermo(e.target.value)}
+            placeholder="Nome, organização, cidade ou telefone"
+            className="min-h-11 w-full border border-borda bg-podio pl-9 pr-3 text-sm text-tatame placeholder:text-apoio focus:border-tatame focus:outline-none"
+          />
+        </label>
+        <div className="mt-3 max-h-[55vh] overflow-y-auto border border-borda">
+          {isPending ? (
+            <div className="p-3">
+              <SkeletonLinhas linhas={5} altura="h-11" />
+            </div>
+          ) : isError ? (
+            <p className="p-3 text-sm text-alerta">{error.message}</p>
+          ) : resultados.length === 0 ? (
+            <p className="p-3 text-sm text-apoio">Nenhum lead encontrado.</p>
+          ) : (
+            <ul className="divide-y divide-borda">
+              {resultados.map((l) => {
+                const numero = l.conversaWhatsapp ?? numeroWhatsapp(l.telefone);
+                return (
+                  <li key={l.id}>
+                    <button
+                      type="button"
+                      disabled={!numero}
+                      onClick={() => numero && abrir(l.id, numero)}
+                      className="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left hover:bg-superficie disabled:opacity-50"
+                    >
+                      <span aria-hidden className="w-1 self-stretch" style={{ background: l.negocio?.produtoCor ?? "transparent" }} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-tatame">{l.nome}</span>
+                        <span className="num block truncate text-xs text-apoio">
+                          {[l.organizacao, numero ? l.telefone : "sem telefone"].filter(Boolean).join(" · ")}
+                        </span>
+                      </span>
+                      {l.conversaWhatsapp && <span className="shrink-0 text-[10px] font-semibold uppercase tracking-rotulo text-limao">Conversa</span>}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ItemConversa({ conversa: c, ativa, sufixo }: { conversa: ConversaWhatsapp; ativa: boolean; sufixo: string }) {
   const previa = conteudo(c.ultimoTipo, c.ultimoTexto);
   return (
     <Link
-      to={`/conversas/${c.telefone}`}
+      to={`/conversas/${c.telefone}${sufixo}`}
       aria-current={ativa ? "page" : undefined}
       className={cn(
         "flex min-h-[64px] items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-podio/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-limao",
@@ -239,7 +410,11 @@ function Conversa({
       <header className="flex min-h-14 items-center gap-1 border-b border-borda pr-1">
         <button
           type="button"
-          onClick={() => navigate("/conversas")}
+          onClick={() => {
+            const p = new URLSearchParams(params);
+            p.delete("lead");
+            navigate(`/conversas${p.toString() ? `?${p}` : ""}`);
+          }}
           className="flex size-11 shrink-0 items-center justify-center text-tatame lg:hidden"
           aria-label="Voltar para as conversas"
         >
