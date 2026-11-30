@@ -82,7 +82,8 @@ export async function autorizarCRM(req: Request, env: Record<string, unknown>, r
           grant_type: "authorization_code", code, redirect_uri: callback,
           client_id: cfg.client, client_secret: cfg.secret, code_verifier: payload.verifier,
         }),
-        redirect: "error",
+        // Workers não aceita redirect: "error" (lança TypeError). Com "manual", um 3xx não é "ok" e cai na recusa abaixo.
+        redirect: "manual",
       });
       if (!token.ok) return resposta(502, "O provedor recusou o login.", headers);
       const { id_token } = (await token.json()) as { id_token?: string };
@@ -101,7 +102,9 @@ export async function autorizarCRM(req: Request, env: Record<string, unknown>, r
       headers.append("Set-Cookie", gravar(SESSAO, sessao, 28_800));
       headers.set("Location", cfg.origin + "/");
       return new Response(null, { status: 303, headers });
-    } catch {
+    } catch (e) {
+      // Causa técnica só no log do Worker (Observability), nunca na resposta.
+      console.error("[auth] callback falhou:", e instanceof Error ? `${e.name}: ${e.message}` : e);
       return resposta(401, "Não foi possível confirmar o login. Inicie novamente.", headers);
     }
   }

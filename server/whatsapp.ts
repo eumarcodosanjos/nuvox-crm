@@ -431,7 +431,8 @@ export async function abrirMidia(telefone: string, id: number): Promise<Response
   const versao = variavel("WHATSAPP_GRAPH_VERSION") || VERSAO_PADRAO;
   const url = new URL(`https://graph.facebook.com/${encodeURIComponent(versao)}/${encodeURIComponent(mensagem.midia_id)}`);
   url.searchParams.set("phone_number_id", numeroId);
-  const opcoes: RequestInit = { headers: { Authorization: `Bearer ${token}` }, redirect: "error" };
+  // Workers não aceita redirect: "error"; com "manual", um 3xx não é "ok" e vira erro abaixo.
+  const opcoes: RequestInit = { headers: { Authorization: `Bearer ${token}` }, redirect: "manual" };
   const meta = await fetch(url, opcoes);
   if (meta.status === 404 || meta.status === 410) throw new ErroWhatsapp("Mídia indisponível.", 404);
   if (!meta.ok) throw new ErroWhatsapp("Não foi possível abrir a mídia do WhatsApp.", 502);
