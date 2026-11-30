@@ -79,7 +79,7 @@ type AvisoMeta = {
         metadata?: { phone_number_id?: string };
         contacts?: { wa_id?: string; profile?: { name?: string } }[];
         messages?: MensagemMeta[];
-        statuses?: { id?: string; status?: string; timestamp?: string; errors?: { title?: string; message?: string }[] }[];
+        statuses?: { id?: string; status?: string; timestamp?: string; errors?: { code?: number; title?: string; message?: string }[] }[];
       };
     }[];
   }[];
@@ -197,7 +197,7 @@ export async function receberWebhook(req: Request): Promise<Response> {
       for (const s of v.statuses ?? []) {
         const novo = s.id && s.status ? STATUS_META[s.status] : undefined;
         if (!novo) continue;
-        const erro = novo === "falhou" ? (s.errors?.map((e) => e.message ?? e.title).filter(Boolean).join("; ") || "Falhou") : null;
+        const erro = novo === "falhou" ? (s.errors?.map(explicarErroMeta).filter(Boolean).join("; ") || "Falhou") : null;
         // Avisos podem chegar fora de ordem: só avança (enviada → entregue → lida); "falhou" sempre grava.
         const anteriores = novo === "falhou" ? ORDEM_STATUS : ORDEM_STATUS.slice(0, ORDEM_STATUS.indexOf(novo));
         await consultar(
@@ -205,6 +205,10 @@ export async function receberWebhook(req: Request): Promise<Response> {
             WHERE wamid = ? AND direcao = 'saida' AND status IN (${anteriores.map(() => "?").join(", ") || "''"})`,
           [novo, erro, s.id!, ...anteriores],
         );
+        // A Meta aceita o envio e só depois avisa que falhou: a campanha precisa saber (para reenviar).
+        if (novo === "falhou") {
+          await consultar(`UPDATE campanha_envios SET status = 'falhou', erro = ? WHERE wamid = ?`, [erro, s.id!]);
+        }
         statusAtualizados++;
       }
     }
@@ -216,6 +220,20 @@ export async function receberWebhook(req: Request): Promise<Response> {
     await registrarAviso("ok", `${recebidas} mensagem(ns) recebida(s), ${statusAtualizados} status de envio.`);
   }
   return new Response("ok", { status: 200 });
+}
+
+/** Erros mais comuns da Meta, em português e com o que fazer. */
+const ERROS_META: Record<number, string> = {
+  131042: "Problema de pagamento na Meta: confira o cartão na conta do WhatsApp (Cobrança e pagamentos)",
+  131026: "Esse número não recebe mensagens (sem WhatsApp ou versão antiga)",
+  131049: "A Meta segurou essa mensagem de marketing para não cansar o contato; tente outro dia",
+  131047: "Passou da janela de 24 h: só com modelo aprovado",
+  131050: "O contato pediu para não receber mensagens de marketing",
+  130472: "Número em teste da Meta: não recebe mensagens de marketing agora",
+};
+
+function explicarErroMeta(e: { code?: number; title?: string; message?: string }): string | undefined {
+  return (e.code != null ? ERROS_META[e.code] : undefined) ?? e.message ?? e.title;
 }
 
 /** Guarda o resultado do aviso (sem conteúdo) e mantém só os 100 mais recentes. Nunca derruba o webhook. */
