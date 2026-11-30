@@ -55,3 +55,20 @@ export function useEnviarMensagem(telefone: string) {
     },
   });
 }
+
+export interface StatusIntegracao {
+  configuracao: { token: boolean; chaveSecreta: boolean; tokenVerificacao: boolean; numero: boolean };
+  numero: { ok: boolean; telefone?: string; nome?: string; situacao?: string; qualidade?: string; erro?: string } | null;
+  avisos: { criadoEm: string; resultado: string; detalhe: string | null }[];
+  mensagens: number;
+}
+
+/** Diagnóstico da ligação com a Meta (só carrega quando o painel está aberto). */
+export function useStatusWhatsapp(ativo: boolean) {
+  return useQuery({
+    queryKey: ["whatsapp", "status"],
+    queryFn: () => api<StatusIntegracao>("whatsapp/status"),
+    enabled: ativo,
+    refetchInterval: ativo ? 20_000 : false,
+  });
+}

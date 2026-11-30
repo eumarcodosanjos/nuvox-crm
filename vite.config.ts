@@ -107,7 +107,7 @@ function appInstalavel() {
       // A "casca" do app (HTML, JS, CSS, ícones) fica salva para abrir na hora.
       globPatterns: ["**/*.{js,css,html,ico,png,svg,webmanifest}"],
       navigateFallback: "/index.html",
-      navigateFallbackDenylist: [/^\/api\//],
+      navigateFallbackDenylist: [/^\/api\//, /^\/privacidade/],
       cleanupOutdatedCaches: true,
       runtimeCaching: [
         // Dados do CRM: SEMPRE da rede. Nunca mostrar números velhos.

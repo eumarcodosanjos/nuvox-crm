@@ -135,22 +135,36 @@ const isoDe = (segundos?: string) => {
 export async function receberWebhook(req: Request): Promise<Response> {
   const corpo = await req.text();
   if (!(await assinaturaValida(corpo, req.headers.get("X-Hub-Signature-256")))) {
+    await registrarAviso(
+      variavel("WHATSAPP_APP_SECRET") ? "assinatura_invalida" : "sem_chave_secreta",
+      req.headers.get("X-Hub-Signature-256") ? null : "Aviso sem assinatura.",
+    );
     return new Response("Assinatura inválida.", { status: 401 });
   }
   let aviso: AvisoMeta;
   try {
     aviso = JSON.parse(corpo) as AvisoMeta;
   } catch {
+    await registrarAviso("ignorado", "Corpo não é JSON.");
     return new Response("ok", { status: 200 });
   }
-  if (aviso.object !== "whatsapp_business_account") return new Response("ok", { status: 200 });
+  if (aviso.object !== "whatsapp_business_account") {
+    await registrarAviso("ignorado", `Objeto ${String(aviso.object).slice(0, 40)}.`);
+    return new Response("ok", { status: 200 });
+  }
+  let recebidas = 0;
+  let statusAtualizados = 0;
+  let outroNumero: string | null = null;
 
   const nossoNumero = variavel("WHATSAPP_PHONE_NUMBER_ID");
   for (const entrada of aviso.entry ?? []) {
     for (const mudanca of entrada.changes ?? []) {
       const v = mudanca.value;
       if (mudanca.field !== "messages" || !v) continue;
-      if (nossoNumero && v.metadata?.phone_number_id && v.metadata.phone_number_id !== nossoNumero) continue;
+      if (nossoNumero && v.metadata?.phone_number_id && v.metadata.phone_number_id !== nossoNumero) {
+        outroNumero = v.metadata.phone_number_id.slice(0, 32);
+        continue;
+      }
 
       for (const m of v.messages ?? []) {
         if (!m.id || !m.from || !/^\d{8,15}$/.test(m.from)) continue;
@@ -163,6 +177,7 @@ export async function receberWebhook(req: Request): Promise<Response> {
            ON CONFLICT (wamid) DO NOTHING`,
           [m.id, leadId, m.from, (m.type ?? "desconhecido").slice(0, 30), textoDe(m), isoDe(m.timestamp), midia && /^\d{1,32}$/.test(midia) ? midia : null],
         );
+        recebidas++;
       }
 
       for (const s of v.statuses ?? []) {
@@ -176,10 +191,86 @@ export async function receberWebhook(req: Request): Promise<Response> {
             WHERE wamid = ? AND direcao = 'saida' AND status IN (${anteriores.map(() => "?").join(", ") || "''"})`,
           [novo, erro, s.id!, ...anteriores],
         );
+        statusAtualizados++;
       }
     }
   }
+  if (outroNumero && !recebidas && !statusAtualizados) {
+    await registrarAviso("ignorado", `Aviso de outro número (identificação ${outroNumero}), diferente do WHATSAPP_PHONE_NUMBER_ID.`);
+  } else {
+    await registrarAviso("ok", `${recebidas} mensagem(ns) recebida(s), ${statusAtualizados} status de envio.`);
+  }
   return new Response("ok", { status: 200 });
+}
+
+/** Guarda o resultado do aviso (sem conteúdo) e mantém só os 100 mais recentes. Nunca derruba o webhook. */
+async function registrarAviso(resultado: string, detalhe: string | null) {
+  try {
+    await consultar(`INSERT INTO avisos_whatsapp (resultado, detalhe) VALUES (?, ?)`, [resultado, detalhe]);
+    await consultar(`DELETE FROM avisos_whatsapp WHERE id <= (SELECT max(id) - 100 FROM avisos_whatsapp)`);
+  } catch (e) {
+    console.error("[whatsapp] não deu para registrar o aviso", e);
+  }
+}
+
+/* ── Diagnóstico (tela de Conversas) ───────────────────────────── */
+
+export interface StatusIntegracao {
+  configuracao: { token: boolean; chaveSecreta: boolean; tokenVerificacao: boolean; numero: boolean };
+  numero: { ok: boolean; telefone?: string; nome?: string; situacao?: string; qualidade?: string; erro?: string } | null;
+  avisos: { criadoEm: string; resultado: string; detalhe: string | null }[];
+  mensagens: number;
+}
+
+/** O que está configurado, como a Meta vê o número e os últimos avisos que chegaram. */
+export async function statusIntegracao(): Promise<StatusIntegracao> {
+  const token = variavel("WHATSAPP_TOKEN");
+  const numeroId = variavel("WHATSAPP_PHONE_NUMBER_ID");
+  const configuracao = {
+    token: !!token,
+    chaveSecreta: !!variavel("WHATSAPP_APP_SECRET"),
+    tokenVerificacao: !!variavel("WHATSAPP_VERIFY_TOKEN"),
+    numero: !!numeroId,
+  };
+
+  let numero: StatusIntegracao["numero"] = null;
+  if (token && numeroId) {
+    try {
+      const versao = variavel("WHATSAPP_GRAPH_VERSION") || VERSAO_PADRAO;
+      const url = new URL(`https://graph.facebook.com/${encodeURIComponent(versao)}/${encodeURIComponent(numeroId)}`);
+      url.searchParams.set("fields", "display_phone_number,verified_name,status,quality_rating");
+      const resp = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) });
+      const dados = (await resp.json().catch(() => null)) as {
+        display_phone_number?: string;
+        verified_name?: string;
+        status?: string;
+        quality_rating?: string;
+        error?: { message?: string };
+      } | null;
+      numero = resp.ok
+        ? {
+            ok: true,
+            telefone: dados?.display_phone_number,
+            nome: dados?.verified_name,
+            situacao: dados?.status,
+            qualidade: dados?.quality_rating,
+          }
+        : { ok: false, erro: dados?.error?.message ?? `HTTP ${resp.status}` };
+    } catch {
+      numero = { ok: false, erro: "A Meta não respondeu a tempo." };
+    }
+  }
+
+  const avisos = await consultar<{ criado_em: string; resultado: string; detalhe: string | null }>(
+    `SELECT criado_em, resultado, detalhe FROM avisos_whatsapp ORDER BY id DESC LIMIT 10`,
+  );
+  const [total] = await consultar<{ n: number }>(`SELECT count(*) AS n FROM mensagens_whatsapp`);
+  return {
+    configuracao,
+    numero,
+    avisos: avisos.map((a) => ({ criadoEm: a.criado_em, resultado: a.resultado, detalhe: a.detalhe })),
+    mensagens: Number(total?.n ?? 0),
+  };
 }
 
 /* ── Lead pelo telefone ────────────────────────────────────────── */

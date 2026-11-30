@@ -23,6 +23,7 @@
  *   GET    /api/whatsapp/webhook                       verificação da Meta (hub.challenge)
  *   POST   /api/whatsapp/webhook                       avisos da Meta (assinatura obrigatória)
  *   GET    /api/whatsapp/nao-lidas                     total de mensagens não lidas
+ *   GET    /api/whatsapp/status                        configuração, número na Meta e últimos avisos
  *   GET    /api/whatsapp/conversas                     uma linha por telefone
  *   GET    /api/whatsapp/conversas/:telefone           mensagens da conversa
  *   POST   /api/whatsapp/conversas/:telefone/lidas     marca as recebidas como vistas
@@ -71,6 +72,7 @@ export async function tratar(req: Request): Promise<Response> {
       return json({ total: await whatsapp.contarNaoLidas() });
     }
     if (rota === "whatsapp/conversas" && req.method === "GET") return json(await whatsapp.listarConversas());
+    if (rota === "whatsapp/status" && req.method === "GET") return json(await whatsapp.statusIntegracao());
     const midia = /^whatsapp\/conversas\/(\d{8,15})\/midias\/(\d+)$/.exec(rota);
     if (midia && req.method === "GET") {
       const id = Number(midia[2]);

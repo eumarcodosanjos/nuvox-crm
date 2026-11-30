@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Check, CheckCheck, Clock3, Search, SendHorizontal, TriangleAlert, UserRound } from "lucide-react";
+import { Activity, ArrowLeft, Check, CheckCheck, Clock3, Search, SendHorizontal, TriangleAlert, UserRound } from "lucide-react";
 import { CabecalhoPagina } from "@/components/app/CabecalhoPagina";
 import { Erro, SkeletonLinhas, Vazio } from "@/components/dashboard/Estados";
 import { Icone } from "@/components/marca/Icone";
+import { PainelIntegracao } from "@/components/whatsapp/PainelIntegracao";
 import { useConversas, useEnviarMensagem, useMarcarLidas, useMensagens } from "@/hooks/useWhatsapp";
 import { horario, normalizar } from "@/lib/formato";
 import type { ConversaWhatsapp, MensagemWhatsapp } from "@/lib/tipos";
@@ -39,6 +40,9 @@ export default function Conversas() {
   const { telefone } = useParams<{ telefone?: string }>();
   const { data: conversas, isPending, isError, error, refetch } = useConversas();
   const [busca, setBusca] = useState("");
+  // Diagnóstico da ligação com a Meta: abre sozinho enquanto não há nenhuma conversa.
+  const [verStatus, setVerStatus] = useState<boolean | null>(null);
+  const statusAberto = verStatus ?? (conversas != null && conversas.length === 0);
 
   const filtradas = useMemo(() => {
     const termo = normalizar(busca.trim());
@@ -69,7 +73,23 @@ export default function Conversas() {
               className="min-h-11 w-full border border-borda bg-superficie pl-9 pr-3 text-sm text-tatame placeholder:text-apoio focus:border-tatame focus:outline-none"
             />
           </label>
+          <button
+            type="button"
+            onClick={() => setVerStatus(!statusAberto)}
+            aria-pressed={statusAberto}
+            className={cn(
+              "flex min-h-11 items-center gap-2 border px-3 text-[11px] font-semibold uppercase tracking-rotulo",
+              statusAberto ? "border-tatame bg-tatame text-podio" : "border-borda text-tatame hover:border-tatame",
+            )}
+          >
+            <Icone icone={Activity} className="size-4" />
+            Status
+          </button>
         </CabecalhoPagina>
+      </div>
+
+      <div className={cn(telefone && "max-lg:hidden")}>
+        <PainelIntegracao aberto={statusAberto} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">

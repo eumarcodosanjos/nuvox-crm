@@ -237,3 +237,15 @@ export const mensagensWhatsapp = sqliteTable(
     check("mensagens_whatsapp_status_check", sql`${t.status} IN (${lista(STATUS_WHATSAPP)})`),
   ],
 );
+
+/**
+ * Últimos avisos que chegaram no webhook do WhatsApp (diagnóstico na tela de Conversas).
+ * Guarda só o resultado, nunca o conteúdo; o servidor mantém apenas os 100 mais recentes.
+ */
+export const avisosWhatsapp = sqliteTable("avisos_whatsapp", {
+  id: id(),
+  criado_em: text("criado_em").notNull().default(agora),
+  /** ok | assinatura_invalida | sem_chave_secreta | ignorado */
+  resultado: text("resultado").notNull(),
+  detalhe: text("detalhe"),
+});
