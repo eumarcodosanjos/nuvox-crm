@@ -17,7 +17,7 @@ import type { ConversaWhatsapp, MensagemWhatsapp, StatusWhatsapp } from "../src/
 import { variavel } from "./config.js";
 import { consultar } from "./db.js";
 
-const VERSAO_PADRAO = "v23.0";
+const VERSAO_PADRAO = "v27.0";
 const JANELA_MS = 24 * 60 * 60 * 1000;
 const encoder = new TextEncoder();
 
