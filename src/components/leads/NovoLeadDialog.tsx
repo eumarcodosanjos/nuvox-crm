@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Erro, SkeletonLinhas } from "@/components/dashboard/Estados";
+import { BotaoWhatsapp } from "@/components/whatsapp/BotaoWhatsapp";
 import { useAtualizarLead, useCriarLead, useLead } from "@/hooks/useLeads";
 import { useProdutos } from "@/hooks/useProdutos";
 import { ErroApi } from "@/lib/api";
@@ -212,6 +213,17 @@ export function NovoLeadDialog({
             ? "As mudanças já aparecem no Pipeline e no Dashboard."
             : "O lead já entra no Pipeline, na etapa que você escolher."}
         </DialogDescription>
+
+        {edicao && carregado && (carregado.conversaWhatsapp || carregado.telefone) && (
+          <div className="mt-4">
+            <BotaoWhatsapp
+              nome={carregado.nome}
+              telefone={carregado.telefone ?? null}
+              conversa={carregado.conversaWhatsapp}
+              comTexto
+            />
+          </div>
+        )}
 
         {edicao && !carregado ? (
           <div className="mt-6">

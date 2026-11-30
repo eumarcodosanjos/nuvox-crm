@@ -1,12 +1,13 @@
 import { forwardRef, type HTMLAttributes } from "react";
 import { useDraggable } from "@dnd-kit/core";
-import { CalendarDays } from "lucide-react";
+import { CalendarDays, Video } from "lucide-react";
 import { Icone } from "@/components/marca/Icone";
 import { moeda, quando } from "@/lib/formato";
 import type { Etapa, NegocioPipeline } from "@/lib/tipos";
 import { cn } from "@/lib/utils";
 import { COR_COLUNA, ehColuna } from "./etapas";
 import { MoverParaMenu } from "./MoverParaMenu";
+import { BotaoWhatsapp } from "@/components/whatsapp/BotaoWhatsapp";
 
 /**
  * Conteúdo visual do card (usado no quadro e na "sombra" que acompanha o arraste).
@@ -42,14 +43,19 @@ export const CardConteudo = forwardRef<
         </p>
       )}
       {negocio.valor > 0 && <p className="num mt-1 text-sm font-semibold text-tatame">{moeda(negocio.valor)}</p>}
-      <p className={cn("flex min-h-11 items-center gap-1.5 pr-20 text-xs", tarefa ? "text-tatame" : "text-apoio")}>
-        <Icone icone={CalendarDays} className={cn("size-3.5 shrink-0", atrasada ? "text-alerta" : cor.icone)} />
+      {/* Última linha: tarefa à esquerda; WhatsApp e Reuniões ficam à direita, fora da área arrastável */}
+      <p
+        className={cn("flex min-h-11 items-center gap-1.5 pr-[150px] text-xs sm:pr-[92px]", tarefa ? "text-tatame" : "text-apoio")}
+        title={tarefa ? `${tarefa.titulo} · ${prazo}` : undefined}
+      >
+        {/* Coluna estreita no computador: sem tarefa, a linha fica só com os botões */}
+        <Icone icone={CalendarDays} className={cn("size-3.5 shrink-0", atrasada ? "text-alerta" : cor.icone, !tarefa && "sm:hidden")} />
         {tarefa ? (
           <span className="truncate">
             {tarefa.titulo} <span className={cn("num", atrasada ? "text-alerta" : "text-apoio")}>· {prazo}</span>
           </span>
         ) : (
-          <span className="truncate">Sem tarefa</span>
+          <span className="truncate sm:hidden">Sem tarefa</span>
         )}
       </p>
     </div>
@@ -92,13 +98,18 @@ export function NegocioCard({
           isDragging && "opacity-30",
         )}
       />
-      <a
-        href={`https://kime-prototipo-navegacao.eumarcoodosanjos.chatgpt.site/api/nuvox-crm/negocios/${negocio.id}/abrir`}
-        aria-label={`Reuniões de ${negocio.leadNome}`}
-        className="absolute bottom-px right-px inline-flex min-h-11 items-center px-3 text-[11px] font-semibold uppercase tracking-rotulo text-apoio hover:text-tatame focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-limao"
-      >
-        Reuniões
-      </a>
+      <div className="absolute bottom-px right-px flex items-center">
+        <BotaoWhatsapp nome={negocio.leadNome} telefone={negocio.telefone} conversa={negocio.conversaWhatsapp} />
+        <a
+          href={`https://kime-prototipo-navegacao.eumarcoodosanjos.chatgpt.site/api/nuvox-crm/negocios/${negocio.id}/abrir`}
+          aria-label={`Reuniões de ${negocio.leadNome}`}
+          title="Reuniões"
+          className="inline-flex min-h-11 min-w-11 items-center justify-center px-3 text-[11px] font-semibold uppercase tracking-rotulo text-apoio hover:text-tatame focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-limao sm:px-0"
+        >
+          <span className="sm:hidden">Reuniões</span>
+          <Icone icone={Video} className="hidden size-[18px] sm:block" />
+        </a>
+      </div>
       <div className="absolute right-0 top-0">
         <MoverParaMenu etapaAtual={negocio.etapa} nome={negocio.leadNome} aoMover={aoMover} aoEditar={aoEditar} />
       </div>

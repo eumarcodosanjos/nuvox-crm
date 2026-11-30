@@ -98,6 +98,8 @@ export type LeadEdicao = Omit<NovoLead, "negocio"> & {
 export interface LeadDetalhe extends Omit<LeadEdicao, "negocio"> {
   id: number;
   criadoEm: string;
+  /** Telefone da conversa do WhatsApp com a Nuvox (formato da Meta), se já houve mensagem. */
+  conversaWhatsapp: string | null;
   negocio: (LeadEdicao["negocio"] & { id: number }) | null;
 }
 
@@ -114,6 +116,10 @@ export interface ProdutoResumo {
 export interface NegocioPipeline {
   id: number;
   leadId: number;
+  /** Telefone do lead, como cadastrado. */
+  telefone: string | null;
+  /** Telefone da conversa do WhatsApp com a Nuvox (formato da Meta), se já houve mensagem. */
+  conversaWhatsapp: string | null;
   etapa: Etapa;
   leadNome: string;
   organizacao: string | null;

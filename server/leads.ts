@@ -198,6 +198,7 @@ type LinhaLead = {
   qtd_escolas: number | null;
   qtd_alunos: number | null;
   created_at: string;
+  conversa: string | null;
   negocio_id: number | null;
   produto_id: number | null;
   etapa: Etapa | null;
@@ -211,6 +212,7 @@ export async function buscarLead(id: number): Promise<LeadDetalhe | null> {
   const [l] = await consultar<LinhaLead>(
     `SELECT l.id, l.nome, l.organizacao, l.tipo, l.origem, l.telefone, l.email, l.observacoes,
             l.municipio, l.uf, l.cargo_contato, l.rede_ensino, l.qtd_escolas, l.qtd_alunos, l.created_at,
+            (SELECT telefone FROM mensagens_whatsapp WHERE lead_id = l.id ORDER BY criado_em DESC, id DESC LIMIT 1) AS conversa,
             n.id AS negocio_id, n.produto_id, n.etapa, n.valor_implantacao, n.valor_mensal, n.valor_avulso
        FROM leads l
        LEFT JOIN negocios n ON n.id = (
@@ -235,6 +237,7 @@ export async function buscarLead(id: number): Promise<LeadDetalhe | null> {
     qtd_escolas: l.qtd_escolas,
     qtd_alunos: l.qtd_alunos,
     criadoEm: l.created_at,
+    conversaWhatsapp: l.conversa,
     negocio:
       l.negocio_id != null && l.produto_id != null && l.etapa
         ? {

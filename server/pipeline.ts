@@ -20,6 +20,8 @@ export async function listarPipeline(): Promise<NegocioPipeline[]> {
     created_at: string;
     fechado_em: string | null;
     lead_nome: string;
+    telefone: string | null;
+    conversa: string | null;
     organizacao: string | null;
     produto_id: number;
     produto: NomeProduto;
@@ -29,7 +31,8 @@ export async function listarPipeline(): Promise<NegocioPipeline[]> {
   }>(
     `SELECT n.id, n.lead_id, n.etapa, n.valor_implantacao, n.valor_mensal, n.valor_avulso,
             n.created_at, n.fechado_em,
-            l.nome AS lead_nome, l.organizacao,
+            l.nome AS lead_nome, l.organizacao, l.telefone,
+            (SELECT telefone FROM mensagens_whatsapp WHERE lead_id = l.id ORDER BY criado_em DESC, id DESC LIMIT 1) AS conversa,
             n.produto_id, pr.nome AS produto, pr.cor AS produto_cor,
             t.titulo AS tarefa_titulo, t.data_hora AS tarefa_em
        FROM negocios n
@@ -51,6 +54,8 @@ export async function listarPipeline(): Promise<NegocioPipeline[]> {
     leadId: l.lead_id,
     etapa: l.etapa,
     leadNome: l.lead_nome,
+    telefone: l.telefone,
+    conversaWhatsapp: l.conversa,
     organizacao: l.organizacao,
     produtoId: l.produto_id,
     produto: l.produto,
