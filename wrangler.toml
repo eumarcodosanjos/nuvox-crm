@@ -22,3 +22,13 @@ binding = "DB"
 database_name = "nuvox-crm"
 database_id = "471c6694-d9d6-44a6-9bce-ec488bc355f6"
 migrations_dir = "drizzle"
+
+# Workers Builds usa este banco de teste nos previews das branches.
+[[previews.d1_databases]]
+binding = "DB"
+database_name = "nuvox-crm-preview"
+database_id = "0049d24d-d6f4-40e6-acf9-dd115cdeb405"
+migrations_dir = "drizzle"
+
+[previews.placement]
+mode = "smart"
