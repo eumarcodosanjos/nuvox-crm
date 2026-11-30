@@ -10,6 +10,7 @@ import {
   Mic,
   Paperclip,
   Plus,
+  QrCode,
   Search,
   SendHorizontal,
   Trash2,
@@ -29,6 +30,7 @@ import { PainelIntegracao } from "@/components/whatsapp/PainelIntegracao";
 import { BarraDirecionar } from "@/components/whatsapp/BarraDirecionar";
 import { RespostasRapidas } from "@/components/whatsapp/RespostasRapidas";
 import { AvisosCelular } from "@/components/whatsapp/AvisosCelular";
+import { LinkWhatsapp } from "@/components/whatsapp/LinkWhatsapp";
 import { useLead } from "@/hooks/useLeads";
 import {
   useConversas,
@@ -70,6 +72,14 @@ const conteudo = (tipo: string, texto: string | null) =>
 
 const nomeDa = (c: ConversaWhatsapp) => c.leadNome ?? c.telefoneFormatado;
 
+/** Quanto falta para fechar a janela grátis de 24 h ("fecha em 3 h"); urgente nas últimas 3 h. */
+function restanteJanela(c: Pick<ConversaWhatsapp, "janelaAberta" | "janelaAteEm">) {
+  if (!c.janelaAberta || !c.janelaAteEm) return null;
+  const min = Math.max(0, Math.round((new Date(c.janelaAteEm).getTime() - Date.now()) / 60_000));
+  const texto = min < 60 ? `${min} min` : `${Math.floor(min / 60)} h`;
+  return { texto: `fecha em ${texto}`, urgente: min < 180 };
+}
+
 export default function Conversas() {
   const { telefone } = useParams<{ telefone?: string }>();
   const { data: conversas, isPending, isError, error, refetch } = useConversas();
@@ -88,6 +98,7 @@ export default function Conversas() {
       { replace: true },
     );
   const [novaAberta, setNovaAberta] = useState(false);
+  const [linkAberto, setLinkAberto] = useState(false);
   // Filtros vão junto quando abre uma conversa (não se perdem ao voltar).
   const { search } = useLocation();
   const filtrosNaUrl = new URLSearchParams(search);
@@ -152,6 +163,16 @@ export default function Conversas() {
           >
             <Icone icone={Activity} className="size-4" />
             Status
+          </button>
+          <button
+            type="button"
+            onClick={() => setLinkAberto(true)}
+            aria-label="Link e QR Code do WhatsApp"
+            title="Link e QR Code do WhatsApp"
+            className="flex min-h-11 items-center justify-center gap-2 border border-borda px-3 text-[11px] font-semibold uppercase tracking-rotulo text-tatame hover:border-tatame"
+          >
+            <Icone icone={QrCode} className="size-4" />
+            <span className="hidden sm:inline">Link e QR</span>
           </button>
         </CabecalhoPagina>
       </div>
@@ -230,6 +251,7 @@ export default function Conversas() {
         )}
       </div>
       <NovaConversa aberta={novaAberta} aoMudar={setNovaAberta} sufixo={sufixo} />
+      <LinkWhatsapp aberto={linkAberto} aoMudar={setLinkAberto} />
     </div>
   );
 }
@@ -333,6 +355,7 @@ function NovaConversa({ aberta, aoMudar, sufixo }: { aberta: boolean; aoMudar: (
 
 function ItemConversa({ conversa: c, ativa, sufixo }: { conversa: ConversaWhatsapp; ativa: boolean; sufixo: string }) {
   const previa = conteudo(c.ultimoTipo, c.ultimoTexto);
+  const janela = restanteJanela(c);
   return (
     <Link
       to={`/conversas/${c.telefone}${sufixo}`}
@@ -360,8 +383,16 @@ function ItemConversa({ conversa: c, ativa, sufixo }: { conversa: ConversaWhatsa
             {c.ultimaDirecao === "saida" ? "Você: " : ""}
             {previa || "—"}
           </span>
+          {janela && (
+            <span
+              title="Até lá, suas respostas são grátis. Depois, só com modelo pago."
+              className={cn("num ml-auto shrink-0 text-[11px]", janela.urgente ? "font-semibold text-alerta" : "text-apoio")}
+            >
+              {janela.texto}
+            </span>
+          )}
           {c.naoLidas > 0 && (
-            <span className="num ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center bg-limao px-1 text-[11px] font-bold text-podio">
+            <span className={cn("num flex h-5 min-w-5 shrink-0 items-center justify-center bg-limao px-1 text-[11px] font-bold text-podio", !janela && "ml-auto")}>
               <span className="sr-only">Não lidas: </span>
               {c.naoLidas}
             </span>

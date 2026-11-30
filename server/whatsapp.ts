@@ -738,10 +738,50 @@ export async function definirMenu(corpo: unknown): Promise<{ ativo: boolean }> {
  * - resposta ao menu (lista): coloca o lead no Pipeline com o produto escolhido e confirma;
  * - lead ainda sem produto e sem menu nas últimas 24 h: manda o menu "sobre qual produto?".
  */
+/** Palavras que identificam cada produto na mensagem pronta do link/QR (sem acento, minúsculas). */
+const PALAVRAS_PRODUTO: Record<string, string[]> = {
+  "Nuvox Federações": ["nuvox sistemas", "nuvox federacoes", "sistema para federacao", "sistema da federacao"],
+  "Nuvox Combat": ["nuvox combat"],
+  "Nuvox Academia": ["nuvox academia"],
+  GovEscolar: ["govescolar", "gov escolar"],
+};
+
+async function produtoDoTexto(texto: string): Promise<{ id: number; nome: string } | null> {
+  const t = texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const nome = Object.entries(PALAVRAS_PRODUTO).find(([, palavras]) => palavras.some((p) => t.includes(p)))?.[0];
+  if (!nome) return null;
+  const [produto] = await consultar<{ id: number; nome: string }>(`SELECT id, nome FROM produtos WHERE nome = ?`, [nome]);
+  return produto ?? null;
+}
+
+/** Número da Nuvox como aparece no WhatsApp (só dígitos), para o link wa.me e o QR Code. */
+export async function numeroPublico(): Promise<{ telefone: string | null }> {
+  const numeroId = await numeroConfigurado();
+  if (!numeroId) return { telefone: null };
+  const guardado = await lerConfig("whatsapp_numero_publico");
+  try {
+    const g = guardado ? (JSON.parse(guardado) as { id: string; telefone: string }) : null;
+    if (g?.id === numeroId && g.telefone) return { telefone: g.telefone };
+  } catch {
+    /* refaz a consulta */
+  }
+  const r = await graph<{ display_phone_number?: string }>(`${encodeURIComponent(numeroId)}?fields=display_phone_number`);
+  const telefone = r.ok ? (r.dados.display_phone_number ?? "").replace(/\D/g, "") : "";
+  if (!telefone) throw new ErroWhatsapp(`Não deu para ler o número na Meta${r.ok ? "" : `: ${r.erro}`}.`, 502);
+  await gravarConfig("whatsapp_numero_publico", JSON.stringify({ id: numeroId, telefone }));
+  return { telefone };
+}
+
 async function atendimentoAutomatico(m: MensagemMeta, leadId: number | null) {
   if (!m.from || !leadId) return;
   await avancarSeRespondeu(m.from, leadId);
-  if (!(await menuAtivo())) return;
+  if (!(await menuAtivo())) {
+    // Menu desligado: ainda assim, quem chega pelo link de um produto já entra no Pipeline com ele.
+    const produto = m.type === "text" ? await produtoDoTexto(m.text?.body ?? "") : null;
+    const [temNegocio] = produto ? await consultar(`SELECT 1 FROM negocios WHERE lead_id = ? LIMIT 1`, [leadId]) : [1];
+    if (produto && !temNegocio) await consultar(`INSERT INTO negocios (lead_id, produto_id, etapa) VALUES (?, ?, 'novo')`, [leadId, produto.id]);
+    return;
+  }
   const escolha = m.interactive?.list_reply ?? m.interactive?.button_reply;
 
   if (m.type === "interactive" && escolha?.id) {
@@ -769,6 +809,15 @@ async function atendimentoAutomatico(m: MensagemMeta, leadId: number | null) {
   // Já tem produto (está no Pipeline) ou já recebeu o menu há pouco: deixa a conversa com você.
   const [temNegocio] = await consultar(`SELECT 1 FROM negocios WHERE lead_id = ? LIMIT 1`, [leadId]);
   if (temNegocio) return;
+
+  // Veio pelo link/QR com mensagem pronta ("Quero conhecer a Nuvox Academia"): já direciona, sem menu.
+  const pelaMensagem = m.type === "text" ? await produtoDoTexto(m.text?.body ?? "") : null;
+  if (pelaMensagem) {
+    await consultar(`INSERT INTO negocios (lead_id, produto_id, etapa) VALUES (?, ?, 'novo')`, [leadId, pelaMensagem.id]);
+    const nome = MENU_PRODUTO[pelaMensagem.nome]?.titulo ?? pelaMensagem.nome;
+    await responderAuto(m.from, leadId, `Olá! 👋 Aqui é a Nuvox. Um especialista em ${nome} já vai falar com você por aqui. 🙂`);
+    return;
+  }
   const [menuRecente] = await consultar(
     `SELECT 1 FROM mensagens_whatsapp WHERE telefone = ? AND direcao = 'saida' AND tipo = 'menu' AND criado_em > ? LIMIT 1`,
     [m.from, new Date(Date.now() - JANELA_MS).toISOString()],

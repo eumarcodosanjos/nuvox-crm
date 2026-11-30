@@ -33,6 +33,7 @@
  *   GET    /api/whatsapp/webhook                       verificação da Meta (hub.challenge)
  *   POST   /api/whatsapp/webhook                       avisos da Meta (assinatura obrigatória)
  *   GET    /api/whatsapp/nao-lidas                     total de mensagens não lidas
+ *   GET    /api/whatsapp/numero-publico                número da Nuvox (só dígitos) para o link wa.me e o QR Code
  *   GET    /api/whatsapp/status                        configuração, contas/números que o token vê e últimos avisos
  *   POST   /api/whatsapp/numero                        { id } escolhe o número usado pelo CRM
  *   POST   /api/whatsapp/contas/:id/webhook            liga o app ao webhook da conta do WhatsApp
@@ -93,6 +94,7 @@ export async function tratar(req: Request): Promise<Response> {
     }
     if (rota === "whatsapp/conversas" && req.method === "GET") return json(await whatsapp.listarConversas());
     if (rota === "whatsapp/status" && req.method === "GET") return json(await whatsapp.statusIntegracao());
+    if (rota === "whatsapp/numero-publico" && req.method === "GET") return json(await whatsapp.numeroPublico());
     if (rota === "whatsapp/numero" && req.method === "POST") {
       return json(await whatsapp.escolherNumero(await req.json().catch(() => null)));
     }
