@@ -222,6 +222,7 @@ export const mensagensWhatsapp = sqliteTable(
     /** text, image, audio, document, sticker, location… */
     tipo: text("tipo").notNull(),
     texto: text("texto"),
+    midia_id: text("midia_id"),
     status: text("status", { enum: STATUS_WHATSAPP }).notNull(),
     erro: text("erro"),
     /** Hora da mensagem (ISO UTC). */

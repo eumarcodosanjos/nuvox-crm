@@ -175,6 +175,7 @@ export type StatusWhatsapp = "recebida" | "enviada" | "entregue" | "lida" | "fal
 
 export interface MensagemWhatsapp {
   id: number;
+  temMidia?: boolean;
   direcao: "entrada" | "saida";
   /** text, image, audio, document… */
   tipo: string;

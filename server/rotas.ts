@@ -71,6 +71,12 @@ export async function tratar(req: Request): Promise<Response> {
       return json({ total: await whatsapp.contarNaoLidas() });
     }
     if (rota === "whatsapp/conversas" && req.method === "GET") return json(await whatsapp.listarConversas());
+    const midia = /^whatsapp\/conversas\/(\d{8,15})\/midias\/(\d+)$/.exec(rota);
+    if (midia && req.method === "GET") {
+      const id = Number(midia[2]);
+      if (!Number.isSafeInteger(id) || id < 1) return erro("Mídia não encontrada.", 404);
+      return await whatsapp.abrirMidia(midia[1]!, id);
+    }
     const conversa = /^whatsapp\/conversas\/(\d{8,15})(?:\/(lidas|mensagens))?$/.exec(rota);
     if (conversa) {
       const [, telefone, acao] = conversa;
