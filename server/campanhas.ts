@@ -3,6 +3,7 @@
  * O envio é feito em lotes pequenos (a tela chama "enviar" até acabar), para caber nos limites do Worker.
  * Entregue/lida vêm dos avisos da Meta (mensagens_whatsapp); "respondeu" = mensagem recebida depois do envio.
  */
+import { numeroWhatsapp } from "../src/lib/telefone.js";
 import type { Campanha, CampanhaDetalhe, FonteVariavel } from "../src/lib/tipos.js";
 import { consultar } from "./db.js";
 import { ErroWhatsapp, enviarParaMetaComContato, listarModelos, salvarEnviada } from "./whatsapp.js";
@@ -13,14 +14,6 @@ const MAX_DESTINATARIOS = 200;
 const FONTES = ["primeiro_nome", "nome", "organizacao", "municipio", "produto"] as const;
 const fonteValida = (f: unknown): f is FonteVariavel =>
   typeof f === "string" && ((FONTES as readonly string[]).includes(f) || (f.startsWith("fixo:") && f.length > 5 && f.length <= 300));
-
-/** Telefone do cadastro → formato da Meta (55 + DDD + número). */
-function numeroWhatsapp(telefone: string | null): string | null {
-  let d = (telefone ?? "").replace(/\D/g, "");
-  if (d.startsWith("0")) d = d.slice(1);
-  if (d.length === 10 || d.length === 11) d = "55" + d;
-  return d.length >= 12 && d.length <= 15 ? d : null;
-}
 
 type LeadCampanha = { nome: string; organizacao: string | null; municipio: string | null; produto: string | null };
 

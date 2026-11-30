@@ -1,15 +1,8 @@
 import { Link } from "react-router-dom";
 import { MessageCircle } from "lucide-react";
 import { Icone } from "@/components/marca/Icone";
+import { numeroWhatsapp } from "@/lib/telefone";
 import { cn } from "@/lib/utils";
-
-/** Telefone do cadastro → formato da Meta (só dígitos, com 55 se vier sem DDI). */
-export function numeroWhatsapp(telefone: string | null | undefined): string | null {
-  let d = (telefone ?? "").replace(/\D/g, "");
-  if (d.startsWith("0")) d = d.slice(1);
-  if (d.length === 10 || d.length === 11) d = "55" + d;
-  return d.length >= 12 && d.length <= 15 ? d : null;
-}
 
 /**
  * WhatsApp do lead: abre sempre a conversa DENTRO do CRM.

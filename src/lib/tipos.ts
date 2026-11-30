@@ -50,7 +50,16 @@ export interface DashboardKpis {
 
 /* ── Leads ──────────────────────────────────────────────────────── */
 
-/** Lead na lista, com o negócio mais recente (se houver). */
+export interface NegocioLead {
+  id: number;
+  etapa: Etapa;
+  valor: number;
+  produtoId: number;
+  produto: NomeProduto;
+  produtoCor: string;
+}
+
+/** Lead na lista, com o negócio mais recente e o mais recente de cada produto. */
 export interface LeadLista {
   id: number;
   nome: string;
@@ -64,7 +73,8 @@ export interface LeadLista {
   criadoEm: string;
   /** Telefone da conversa do WhatsApp com a Nuvox (formato da Meta), se já houve mensagem. */
   conversaWhatsapp: string | null;
-  negocio: { id: number; etapa: Etapa; valor: number; produtoId: number; produto: NomeProduto; produtoCor: string } | null;
+  negocio: NegocioLead | null;
+  negocios?: NegocioLead[];
 }
 
 /** Corpo do POST /api/leads. Valores em centavos. */

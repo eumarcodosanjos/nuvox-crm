@@ -21,7 +21,6 @@ import {
 import { CabecalhoPagina } from "@/components/app/CabecalhoPagina";
 import { FiltroProduto } from "@/components/app/FiltroProduto";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { numeroWhatsapp } from "@/components/whatsapp/BotaoWhatsapp";
 import { useLeads } from "@/hooks/useLeads";
 import { useProdutoSelecionado } from "@/hooks/useProdutos";
 import { Erro, SkeletonLinhas, Vazio } from "@/components/dashboard/Estados";
@@ -43,6 +42,7 @@ import {
 } from "@/hooks/useWhatsapp";
 import { Gravador } from "@/lib/gravador";
 import { horario, normalizar } from "@/lib/formato";
+import { numeroWhatsapp } from "@/lib/telefone";
 import type { ConversaWhatsapp, MensagemWhatsapp, ModeloWhatsapp } from "@/lib/tipos";
 import { cn } from "@/lib/utils";
 

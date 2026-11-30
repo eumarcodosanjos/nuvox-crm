@@ -6,12 +6,13 @@ import { Erro, SkeletonLinhas, Vazio } from "@/components/dashboard/Estados";
 import { Icone } from "@/components/marca/Icone";
 import { COLUNAS, tituloEtapa } from "@/components/pipeline/etapas";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { numeroWhatsapp } from "@/components/whatsapp/BotaoWhatsapp";
 import { enviarCampanha, useCampanha, useCampanhas, useCriarCampanha, useReenviarFalhas } from "@/hooks/useFluxo";
 import { useLeads } from "@/hooks/useLeads";
 import { useProdutos } from "@/hooks/useProdutos";
 import { useModelos } from "@/hooks/useWhatsapp";
 import { normalizar, ROTULO_ETAPA } from "@/lib/formato";
+import { negocioDoLead } from "@/lib/negocio";
+import { numeroWhatsapp } from "@/lib/telefone";
 import { UFS } from "@/lib/opcoes";
 import type { Campanha, EnvioCampanha, Etapa, FonteVariavel, ResumoCampanha } from "@/lib/tipos";
 import { cn } from "@/lib/utils";
@@ -335,13 +336,15 @@ function NovaCampanha({ inicial, aoFechar }: { inicial: Inicial | null; aoFechar
   const comTelefone = useMemo(() => (leads ?? []).filter((l) => l.conversaWhatsapp ?? numeroWhatsapp(l.telefone)), [leads]);
   const filtrados = useMemo(() => {
     const t = normalizar(busca.trim());
-    return comTelefone.filter(
-      (l) =>
-        (!produto || String(l.negocio?.produtoId ?? "") === produto) &&
-        (!etapa || (etapa === "sem" ? !l.negocio : l.negocio?.etapa === etapa)) &&
-        (!uf || l.uf === uf) &&
-        (!t || normalizar(`${l.nome} ${l.organizacao ?? ""} ${l.municipio ?? ""}`).includes(t)),
-    );
+    const produtoId = produto ? Number(produto) : null;
+    return comTelefone.flatMap((l) => {
+      const negocio = negocioDoLead(l, produtoId);
+      if (produtoId != null && !negocio) return [];
+      if (etapa && (etapa === "sem" ? negocio != null : negocio?.etapa !== etapa)) return [];
+      if (uf && l.uf !== uf) return [];
+      if (t && !normalizar(`${l.nome} ${l.organizacao ?? ""} ${l.municipio ?? ""}`).includes(t)) return [];
+      return [{ ...l, negocio }];
+    });
   }, [comTelefone, produto, etapa, uf, busca]);
   const todosMarcados = filtrados.length > 0 && filtrados.every((l) => selecionados.has(l.id));
   const produtoNome = produtos?.find((p) => String(p.id) === produto)?.nome ?? null;
@@ -379,11 +382,18 @@ function NovaCampanha({ inicial, aoFechar }: { inicial: Inicial | null; aoFechar
   async function criarEEnviar() {
     if (!modelo) return;
     setErro(null);
+    const produtoId = produto ? Number(produto) : null;
+    const todosDoProduto = produtoId != null && (leads ?? [])
+      .filter((lead) => selecionados.has(lead.id) && negocioDoLead(lead, produtoId) != null)
+      .length === selecionados.size;
+    const produtoCampanha = todosDoProduto ? produtoNome?.replace(/^Nuvox Federações$/, "Nuvox Sistemas") : null;
     try {
       const nova = await criar.mutateAsync({
         nome: nome.trim(),
         modelo: { nome: modelo.nome, idioma: modelo.idioma },
-        variaveis,
+        variaveis: variaveis.map<FonteVariavel>((fonte) =>
+          fonte === "produto" && produtoCampanha ? `fixo:${produtoCampanha}` : fonte,
+        ),
         leadIds: [...selecionados],
         origemId: inicial?.origemId ?? null,
       });
