@@ -23,12 +23,13 @@ export function CabecalhoPagina({
   titulo: string;
   /** Versão curta para o celular (ex.: "Pipeline" no lugar de "Pipeline de vendas"). */
   tituloCurto?: string;
-  novoLead: NovoLead;
+  /** Botão "Novo lead" (opcional: a tela de Conversas não tem). */
+  novoLead?: NovoLead;
   /** Controles da tela: busca, período… */
   children?: ReactNode;
 }) {
   const botao = (conteudo: ReactNode, props: { className: string; size?: "icone" }, rotulo?: string) =>
-    "para" in novoLead ? (
+    !novoLead ? null : "para" in novoLead ? (
       <Button asChild {...props}>
         <Link to={novoLead.para} aria-label={rotulo}>
           {conteudo}

@@ -36,6 +36,13 @@
       "when": 1795494620748,
       "tag": "0004_govescolar",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796045499367,
+      "tag": "0005_whatsapp",
+      "breakpoints": true
     }
   ]
 }

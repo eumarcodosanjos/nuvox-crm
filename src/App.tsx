@@ -7,8 +7,9 @@ const EmBreve = lazy(() => import("@/pages/EmBreve"));
 const ReunioesKime = lazy(() => import("@/pages/ReunioesKime"));
 const Pipeline = lazy(() => import("@/pages/Pipeline"));
 const Leads = lazy(() => import("@/pages/Leads"));
+const Conversas = lazy(() => import("@/pages/Conversas"));
 
-const EM_BREVE = ["propostas", "conversas", "tarefas", "clientes", "relatorios"];
+const EM_BREVE = ["propostas", "tarefas", "clientes", "relatorios"];
 
 export default function App() {
   return (
@@ -32,6 +33,17 @@ export default function App() {
               </Suspense>
             }
           />
+          {["/conversas", "/conversas/:telefone"].map((rota) => (
+            <Route
+              key={rota}
+              path={rota}
+              element={
+                <Suspense fallback={null}>
+                  <Conversas />
+                </Suspense>
+              }
+            />
+          ))}
           <Route path="/reunioes/:id" element={<Suspense fallback={null}><ReunioesKime /></Suspense>} />
           {EM_BREVE.map((rota) => (
             <Route

@@ -168,3 +168,36 @@ export interface OrigemLeads {
   origem: Origem;
   quantidade: number;
 }
+
+/* ── WhatsApp ───────────────────────────────────────────────────── */
+
+export type StatusWhatsapp = "recebida" | "enviada" | "entregue" | "lida" | "falhou";
+
+export interface MensagemWhatsapp {
+  id: number;
+  direcao: "entrada" | "saida";
+  /** text, image, audio, document… */
+  tipo: string;
+  texto: string | null;
+  status: StatusWhatsapp;
+  erro: string | null;
+  criadoEm: string;
+}
+
+/** Uma linha da lista de conversas (uma por telefone). */
+export interface ConversaWhatsapp {
+  /** Só dígitos, com DDI, como a Meta usa (5549999999999). */
+  telefone: string;
+  telefoneFormatado: string;
+  leadId: number | null;
+  leadNome: string | null;
+  organizacao: string | null;
+  ultimaEm: string;
+  ultimoTexto: string | null;
+  ultimoTipo: string;
+  ultimaDirecao: "entrada" | "saida";
+  naoLidas: number;
+  /** Até quando dá para responder com texto livre (24 h depois da última mensagem do cliente). */
+  janelaAteEm: string | null;
+  janelaAberta: boolean;
+}

@@ -201,3 +201,38 @@ export const reunioesKime = sqliteTable(
   },
   (t) => [index("reunioes_kime_negocio_idx").on(t.negocio_id, t.dia, t.hora)],
 );
+
+/* ── WhatsApp (API oficial da Meta) ─────────────────────────────── */
+
+export const DIRECOES_WHATSAPP = ["entrada", "saida"] as const;
+/** entrada: recebida. saída: enviada → entregue → lida (ou falhou). */
+export const STATUS_WHATSAPP = ["recebida", "enviada", "entregue", "lida", "falhou"] as const;
+
+/** Mensagens trocadas pelo número da Nuvox. Cada uma fica ligada ao lead pelo telefone. */
+export const mensagensWhatsapp = sqliteTable(
+  "mensagens_whatsapp",
+  {
+    id: id(),
+    /** ID da mensagem na Meta (wamid). Único: a Meta pode entregar o mesmo aviso mais de uma vez. */
+    wamid: text("wamid").notNull().unique(),
+    lead_id: integer("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    /** Telefone do cliente só com dígitos e DDI, como a Meta envia (ex.: 5549999999999). */
+    telefone: text("telefone").notNull(),
+    direcao: text("direcao", { enum: DIRECOES_WHATSAPP }).notNull(),
+    /** text, image, audio, document, sticker, location… */
+    tipo: text("tipo").notNull(),
+    texto: text("texto"),
+    status: text("status", { enum: STATUS_WHATSAPP }).notNull(),
+    erro: text("erro"),
+    /** Hora da mensagem (ISO UTC). */
+    criado_em: text("criado_em").notNull().default(agora),
+    /** Mensagem recebida já vista no CRM. */
+    lida_no_crm: integer("lida_no_crm", { mode: "boolean" }).notNull().default(false),
+  },
+  (t) => [
+    index("mensagens_whatsapp_telefone_idx").on(t.telefone, t.criado_em),
+    index("mensagens_whatsapp_lead_idx").on(t.lead_id),
+    check("mensagens_whatsapp_direcao_check", sql`${t.direcao} IN (${lista(DIRECOES_WHATSAPP)})`),
+    check("mensagens_whatsapp_status_check", sql`${t.status} IN (${lista(STATUS_WHATSAPP)})`),
+  ],
+);

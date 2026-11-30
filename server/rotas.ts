@@ -18,6 +18,14 @@
  *   GET    /api/pipeline               negócios abertos + fechados no mês
  *   PATCH  /api/negocios/:id           { etapa }
  *   PATCH  /api/tarefas/:id            { concluida: boolean }
+ *
+ *   WhatsApp (veja server/whatsapp.ts):
+ *   GET    /api/whatsapp/webhook                       verificação da Meta (hub.challenge)
+ *   POST   /api/whatsapp/webhook                       avisos da Meta (assinatura obrigatória)
+ *   GET    /api/whatsapp/conversas                     uma linha por telefone
+ *   GET    /api/whatsapp/conversas/:telefone           mensagens da conversa
+ *   POST   /api/whatsapp/conversas/:telefone/lidas     marca as recebidas como vistas
+ *   POST   /api/whatsapp/conversas/:telefone/mensagens { texto } (só na janela de 24 h)
  */
 import { ErroBanco } from "./db.js";
 import { tratarKime } from "./kime.js";
@@ -25,6 +33,7 @@ import * as dash from "./dashboard.js";
 import { periodoValido } from "./periodo.js";
 import * as leads from "./leads.js";
 import * as pipeline from "./pipeline.js";
+import * as whatsapp from "./whatsapp.js";
 
 const json = (dados: unknown, status = 200) =>
   new Response(JSON.stringify(dados), {
@@ -53,6 +62,24 @@ export async function tratar(req: Request): Promise<Response> {
 
   try {
     if (rota.startsWith("integracoes/kime/")) return await tratarKime(req, rota);
+    if (rota === "whatsapp/webhook") {
+      if (req.method === "GET") return whatsapp.verificarWebhook(url);
+      if (req.method === "POST") return await whatsapp.receberWebhook(req);
+    }
+    if (rota === "whatsapp/conversas" && req.method === "GET") return json(await whatsapp.listarConversas());
+    const conversa = /^whatsapp\/conversas\/(\d{8,15})(?:\/(lidas|mensagens))?$/.exec(rota);
+    if (conversa) {
+      const [, telefone, acao] = conversa;
+      if (!acao && req.method === "GET") return json(await whatsapp.mensagensDaConversa(telefone!));
+      if (acao === "lidas" && req.method === "POST") {
+        await whatsapp.marcarComoLidas(telefone!);
+        return json({ ok: true });
+      }
+      if (acao === "mensagens" && req.method === "POST") {
+        const corpo = await req.json().catch(() => null);
+        return json(await whatsapp.enviarTexto(telefone!, corpo), 201);
+      }
+    }
     if (req.method === "GET") {
       switch (rota) {
         case "produtos":
@@ -115,6 +142,7 @@ export async function tratar(req: Request): Promise<Response> {
     return erro("Rota não encontrada.", 404);
   } catch (e) {
     if (e instanceof leads.ErroValidacao) return json({ erro: e.message, campos: e.campos }, 422);
+    if (e instanceof whatsapp.ErroWhatsapp) return erro(e.message, e.status);
     console.error(`[api] ${req.method} /${rota}`, e);
     const msg = e instanceof ErroBanco ? e.message : "Erro interno. Tente de novo em instantes.";
     return erro(msg, 500);
