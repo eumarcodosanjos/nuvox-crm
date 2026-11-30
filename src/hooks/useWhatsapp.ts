@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api";
-import type { ConversaWhatsapp, MensagemWhatsapp } from "@/lib/tipos";
+import { api, ErroApi } from "@/lib/api";
+import type { ConversaWhatsapp, MensagemWhatsapp, ModeloWhatsapp } from "@/lib/tipos";
 
 /** Lista de conversas; atualiza sozinha a cada 15 s (a Meta avisa o servidor, a tela pergunta). */
 export function useConversas() {
@@ -49,10 +49,7 @@ export function useEnviarMensagem(telefone: string) {
         method: "POST",
         body: JSON.stringify({ texto }),
       }),
-    onSuccess: (nova) => {
-      qc.setQueryData<MensagemWhatsapp[]>(["whatsapp", "mensagens", telefone], (atuais) => [...(atuais ?? []), nova]);
-      qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] });
-    },
+    onSuccess: aoEnviar(qc, telefone),
   });
 }
 
@@ -101,5 +98,49 @@ export function useAcaoWhatsapp() {
     mutationFn: ({ caminho, corpo }: { caminho: string; corpo?: unknown }) =>
       api<{ ok: true }>(caminho, { method: "POST", body: corpo === undefined ? undefined : JSON.stringify(corpo) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["whatsapp"] }),
+  });
+}
+
+/** Coloca a mensagem enviada na conversa aberta e atualiza a lista. */
+function aoEnviar(qc: ReturnType<typeof useQueryClient>, telefone: string) {
+  return (nova: MensagemWhatsapp) => {
+    qc.setQueryData<MensagemWhatsapp[]>(["whatsapp", "mensagens", telefone], (atuais) => [...(atuais ?? []), nova]);
+    qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] });
+    qc.invalidateQueries({ queryKey: ["pipeline"] });
+  };
+}
+
+/** Áudio, foto, vídeo ou documento (multipart; por isso não usa o api() com JSON). */
+export function useEnviarMidia(telefone: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ arquivo, legenda }: { arquivo: Blob; legenda?: string; nome?: string }) => {
+      const form = new FormData();
+      form.append("arquivo", arquivo, arquivo instanceof File ? arquivo.name : "audio.mp3");
+      if (legenda) form.append("legenda", legenda);
+      const resp = await fetch(`/api/whatsapp/conversas/${telefone}/midia`, { method: "POST", body: form, credentials: "same-origin" });
+      const corpo = (await resp.json().catch(() => null)) as (MensagemWhatsapp & { erro?: string }) | null;
+      if (!resp.ok || !corpo) throw new ErroApi(corpo?.erro ?? `Erro ${resp.status}`, resp.status);
+      return corpo as MensagemWhatsapp;
+    },
+    onSuccess: aoEnviar(qc, telefone),
+  });
+}
+
+export function useModelos(ativo: boolean) {
+  return useQuery({
+    queryKey: ["whatsapp", "modelos"],
+    queryFn: () => api<ModeloWhatsapp[]>("whatsapp/modelos"),
+    enabled: ativo,
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useEnviarModelo(telefone: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (dados: { nome: string; idioma: string; variaveis: string[]; leadId?: number | null }) =>
+      api<MensagemWhatsapp>(`whatsapp/conversas/${telefone}/modelo`, { method: "POST", body: JSON.stringify(dados) }),
+    onSuccess: aoEnviar(qc, telefone),
   });
 }

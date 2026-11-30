@@ -1,13 +1,37 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { Activity, ArrowLeft, Check, CheckCheck, Clock3, Search, SendHorizontal, TriangleAlert, UserRound } from "lucide-react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  Activity,
+  ArrowLeft,
+  Check,
+  CheckCheck,
+  Clock3,
+  FileText,
+  Mic,
+  Paperclip,
+  Search,
+  SendHorizontal,
+  Trash2,
+  TriangleAlert,
+  UserRound,
+} from "lucide-react";
 import { CabecalhoPagina } from "@/components/app/CabecalhoPagina";
 import { Erro, SkeletonLinhas, Vazio } from "@/components/dashboard/Estados";
 import { Icone } from "@/components/marca/Icone";
 import { PainelIntegracao } from "@/components/whatsapp/PainelIntegracao";
-import { useConversas, useEnviarMensagem, useMarcarLidas, useMensagens } from "@/hooks/useWhatsapp";
+import { useLead } from "@/hooks/useLeads";
+import {
+  useConversas,
+  useEnviarMensagem,
+  useEnviarMidia,
+  useEnviarModelo,
+  useMarcarLidas,
+  useMensagens,
+  useModelos,
+} from "@/hooks/useWhatsapp";
+import { Gravador } from "@/lib/gravador";
 import { horario, normalizar } from "@/lib/formato";
-import type { ConversaWhatsapp, MensagemWhatsapp } from "@/lib/tipos";
+import type { ConversaWhatsapp, MensagemWhatsapp, ModeloWhatsapp } from "@/lib/tipos";
 import { cn } from "@/lib/utils";
 
 const diaMes = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" });
@@ -30,7 +54,7 @@ const ROTULO_TIPO: Record<string, string> = {
 
 /** Texto da mensagem; mídia (ainda não baixada) aparece como "[Imagem] legenda". */
 const conteudo = (tipo: string, texto: string | null) =>
-  tipo === "text" || tipo === "button" || tipo === "interactive"
+  tipo === "text" || tipo === "button" || tipo === "interactive" || tipo === "template"
     ? (texto ?? "")
     : `[${ROTULO_TIPO[tipo] ?? "Mensagem"}]${texto ? ` ${texto}` : ""}`;
 
@@ -177,11 +201,14 @@ function Conversa({
   carregandoLista: boolean;
 }) {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const { data: mensagens, isPending, isError, error, refetch } = useMensagens(telefone);
   const marcar = useMarcarLidas();
-  const enviar = useEnviarMensagem(telefone);
-  const [texto, setTexto] = useState("");
   const fimRef = useRef<HTMLDivElement>(null);
+  // Veio do botão de WhatsApp de um lead (?lead=ID): usa o nome dele enquanto não há conversa.
+  const leadDaUrl = Number(params.get("lead")) || null;
+  const leadId = conversa?.leadId ?? leadDaUrl;
+  const lead = useLead(!conversa && leadDaUrl ? leadDaUrl : null);
 
   // Abriu a conversa: marca as recebidas como vistas.
   const naoLidas = conversa?.naoLidas ?? 0;
@@ -196,20 +223,10 @@ function Conversa({
     fimRef.current?.scrollIntoView({ block: "end" });
   }, [total]);
 
-  function mandar(e?: FormEvent) {
-    e?.preventDefault();
-    const t = texto.trim();
-    if (!t || enviar.isPending) return;
-    enviar.mutate(t, { onSuccess: () => setTexto("") });
-  }
-
-  function aoTeclar(e: KeyboardEvent<HTMLTextAreaElement>) {
-    // Ctrl/⌘ + Enter envia (Enter sozinho pula linha, como no celular).
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) mandar();
-  }
-
   const janelaAberta = conversa?.janelaAberta ?? false;
-  const nome = conversa ? nomeDa(conversa) : carregandoLista ? "" : telefone;
+  const telefoneFormatado = formatarTelefone(telefone);
+  const nome = conversa ? nomeDa(conversa) : (lead.data?.nome ?? (carregandoLista ? "" : telefoneFormatado));
+  const organizacao = conversa?.organizacao ?? lead.data?.organizacao ?? null;
 
   return (
     <section aria-label={`Conversa com ${nome}`} className="flex min-h-[70vh] min-w-0 flex-col border border-borda bg-superficie lg:min-h-[560px]">
@@ -226,12 +243,12 @@ function Conversa({
         <div className="min-w-0 flex-1 py-2 lg:pl-4">
           <p className="truncate text-sm font-semibold text-tatame">{nome}</p>
           <p className="num truncate text-xs text-apoio">
-            {[conversa?.organizacao, conversa?.telefoneFormatado].filter(Boolean).join(" · ")}
+            {[organizacao, conversa?.telefoneFormatado ?? telefoneFormatado].filter(Boolean).join(" · ")}
           </p>
         </div>
-        {conversa?.leadId != null && (
+        {leadId != null && (
           <Link
-            to={`/leads?editar=${conversa.leadId}`}
+            to={`/leads?editar=${leadId}`}
             className="flex min-h-11 shrink-0 items-center gap-1.5 px-3 text-[11px] font-semibold uppercase tracking-rotulo text-tatame hover:text-limao"
           >
             <Icone icone={UserRound} className="size-4" />
@@ -247,7 +264,7 @@ function Conversa({
         ) : isError ? (
           <Erro mensagem={error.message} aoTentar={() => refetch()} />
         ) : mensagens.length === 0 ? (
-          <p className="text-sm text-apoio">Nenhuma mensagem nesta conversa.</p>
+          <p className="text-sm text-apoio">Ainda não há mensagens com esse número.</p>
         ) : (
           <ol className="flex flex-col gap-2">
             {mensagens.map((m, i) => {
@@ -269,44 +286,12 @@ function Conversa({
         <div ref={fimRef} />
       </div>
 
-      {/* Resposta */}
-      <form onSubmit={mandar} className="border-t border-borda p-2 sm:p-3">
-        {!janelaAberta && conversa && (
-          <p className="mb-2 flex items-start gap-2 px-1 text-xs text-apoio">
-            <Icone icone={Clock3} className="mt-px size-3.5 shrink-0" />
-            Passaram 24 horas desde a última mensagem do cliente. Pela regra da Meta, agora só dá para chamar com um modelo
-            de mensagem aprovado.
-          </p>
-        )}
-        {enviar.isError && (
-          <p role="alert" className="mb-2 border-l-2 border-alerta px-2 text-xs text-alerta">
-            {enviar.error.message}
-          </p>
-        )}
-        <div className="flex items-end gap-2">
-          <label className="min-w-0 flex-1">
-            <span className="sr-only">Mensagem</span>
-            <textarea
-              value={texto}
-              onChange={(e) => setTexto(e.target.value)}
-              onKeyDown={aoTeclar}
-              rows={1}
-              maxLength={4096}
-              disabled={!janelaAberta}
-              placeholder={janelaAberta ? "Escreva uma resposta" : "Janela de 24 h fechada"}
-              className="block max-h-40 min-h-11 w-full resize-y border border-borda bg-podio px-3 py-2.5 text-sm text-tatame placeholder:text-apoio focus:border-tatame focus:outline-none disabled:opacity-50"
-            />
-          </label>
-          <button
-            type="submit"
-            disabled={!janelaAberta || !texto.trim() || enviar.isPending}
-            aria-label="Enviar"
-            className="flex size-11 shrink-0 items-center justify-center bg-limao text-podio transition-colors hover:bg-[#c4ef2d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-limao focus-visible:ring-offset-2 focus-visible:ring-offset-podio disabled:opacity-40"
-          >
-            <Icone icone={SendHorizontal} className="size-5" />
-          </button>
-        </div>
-      </form>
+      {/* Resposta: livre na janela de 24 h; fora dela, só com modelo aprovado */}
+      {janelaAberta ? (
+        <Composer telefone={telefone} />
+      ) : (
+        <IniciarConversa telefone={telefone} leadId={leadId} nome={nome} jaConversou={!!conversa} />
+      )}
     </section>
   );
 }
@@ -331,7 +316,9 @@ function Balao({ mensagem: m }: { mensagem: MensagemWhatsapp }) {
       )}
     >
       <MidiaWhatsapp mensagem={m} />
-      {(m.texto || !m.temMidia) && <p className="whitespace-pre-wrap break-words text-sm">{conteudo(m.tipo, m.texto)}</p>}
+      {m.temMidia
+        ? m.texto && m.tipo !== "document" && <p className="mt-1 whitespace-pre-wrap break-words text-sm">{m.texto}</p>
+        : <p className="whitespace-pre-wrap break-words text-sm">{conteudo(m.tipo, m.texto)}</p>}
       <p className={cn("num mt-1 flex items-center justify-end gap-1 text-[10px]", minha ? "text-podio/60" : "text-apoio")}>
         {horario(m.criadoEm)}
         {minha && (
@@ -351,12 +338,322 @@ function MidiaWhatsapp({ mensagem }: { mensagem: MensagemWhatsapp }) {
   const [indisponivel, setIndisponivel] = useState(false);
   if (!mensagem.temMidia || !telefone) return null;
   const src = `/api/whatsapp/conversas/${encodeURIComponent(telefone)}/midias/${mensagem.id}`;
-  if (indisponivel) return <p className="text-sm">Mídia indisponível</p>;
-  if (mensagem.tipo === "image") {
-    return <img src={src} alt={mensagem.texto || "Foto enviada pelo WhatsApp"} loading="lazy" className="max-h-80 w-auto object-contain" onError={() => setIndisponivel(true)} />;
+  if (indisponivel) return <p className="text-sm opacity-70">Mídia indisponível (a Meta guarda os arquivos por um tempo limitado).</p>;
+  const erro = () => setIndisponivel(true);
+  switch (mensagem.tipo) {
+    case "image":
+    case "sticker":
+      return (
+        <a href={src} target="_blank" rel="noopener noreferrer" className="block">
+          <img
+            src={src}
+            alt={mensagem.texto || (mensagem.tipo === "sticker" ? "Figurinha" : "Foto")}
+            loading="lazy"
+            className={cn("w-auto object-contain", mensagem.tipo === "sticker" ? "max-h-32" : "max-h-80")}
+            onError={erro}
+          />
+        </a>
+      );
+    case "audio":
+      return <audio src={src} controls preload="none" aria-label="Áudio" className="w-64 max-w-full" onError={erro} />;
+    case "video":
+      return <video src={src} controls preload="none" aria-label="Vídeo" className="max-h-80 max-w-full" onError={erro} />;
+    case "document":
+      return (
+        <a href={src} download className="flex min-h-11 items-center gap-2 text-sm font-semibold underline-offset-4 hover:underline">
+          <Icone icone={FileText} className="size-5 shrink-0" />
+          <span className="truncate">{mensagem.texto || "Documento"}</span>
+        </a>
+      );
+    default:
+      return null;
   }
-  if (mensagem.tipo === "audio") {
-    return <audio src={src} controls preload="none" aria-label="Áudio enviado pelo WhatsApp" className="max-w-full" onError={() => setIndisponivel(true)} />;
+}
+
+/** Formata o número da Meta (5549999999999) para exibir: (49) 99999-9999. */
+function formatarTelefone(waId: string): string {
+  if (!waId.startsWith("55")) return `+${waId}`;
+  const d = waId.slice(2);
+  if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+  if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return `+${waId}`;
+}
+
+const TIPOS_ANEXO =
+  "image/jpeg,image/png,audio/*,video/mp4,application/pdf,text/plain,.doc,.docx,.xls,.xlsx,.ppt,.pptx";
+
+const botaoQuadrado =
+  "flex size-11 shrink-0 items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-limao disabled:opacity-40";
+
+/** Campo de resposta: texto, anexo e áudio gravado no próprio CRM. */
+function Composer({ telefone }: { telefone: string }) {
+  const enviar = useEnviarMensagem(telefone);
+  const enviarMidia = useEnviarMidia(telefone);
+  const [texto, setTexto] = useState("");
+  const [gravando, setGravando] = useState(false);
+  const [convertendo, setConvertendo] = useState(false);
+  const [segundos, setSegundos] = useState(0);
+  const [erroLocal, setErroLocal] = useState<string | null>(null);
+  const gravador = useRef<Gravador | null>(null);
+  const arquivoRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!gravando) return;
+    setSegundos(0);
+    const t = setInterval(() => setSegundos((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [gravando]);
+  // Saiu da conversa no meio da gravação: desliga o microfone.
+  useEffect(() => () => gravador.current?.cancelar(), []);
+
+  const ocupado = enviar.isPending || enviarMidia.isPending || convertendo;
+  const erro = erroLocal ?? (enviar.isError ? enviar.error.message : enviarMidia.isError ? enviarMidia.error.message : null);
+
+  function mandarTexto(e?: FormEvent) {
+    e?.preventDefault();
+    const t = texto.trim();
+    if (!t || ocupado) return;
+    enviar.mutate(t, { onSuccess: () => setTexto("") });
   }
-  return null;
+
+  function aoTeclar(e: KeyboardEvent<HTMLTextAreaElement>) {
+    // Ctrl/⌘ + Enter envia (Enter sozinho pula linha, como no celular).
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) mandarTexto();
+  }
+
+  async function comecarGravacao() {
+    setErroLocal(null);
+    if (!Gravador.suportado()) return setErroLocal("Este navegador não permite gravar áudio.");
+    const g = new Gravador();
+    try {
+      await g.iniciar();
+      gravador.current = g;
+      setGravando(true);
+    } catch {
+      setErroLocal("Não deu para usar o microfone. Libere o acesso ao microfone para o CRM no navegador.");
+    }
+  }
+
+  function cancelarGravacao() {
+    gravador.current?.cancelar();
+    gravador.current = null;
+    setGravando(false);
+  }
+
+  async function enviarGravacao() {
+    const g = gravador.current;
+    if (!g) return;
+    setGravando(false);
+    setConvertendo(true);
+    try {
+      const mp3 = await g.parar();
+      gravador.current = null;
+      setConvertendo(false);
+      enviarMidia.mutate({ arquivo: new File([mp3], `audio-${Date.now()}.mp3`, { type: "audio/mpeg" }) });
+    } catch {
+      setConvertendo(false);
+      setErroLocal("Não deu para preparar o áudio. Tente gravar de novo.");
+    }
+  }
+
+  function escolherArquivo(arquivo: File | undefined) {
+    if (!arquivo) return;
+    setErroLocal(null);
+    enviarMidia.mutate({ arquivo, legenda: texto.trim() || undefined }, { onSuccess: () => setTexto("") });
+    if (arquivoRef.current) arquivoRef.current.value = "";
+  }
+
+  const mmss = `${Math.floor(segundos / 60)}:${String(segundos % 60).padStart(2, "0")}`;
+
+  return (
+    <form onSubmit={mandarTexto} className="border-t border-borda p-2 sm:p-3">
+      {erro && (
+        <p role="alert" className="mb-2 border-l-2 border-alerta px-2 text-xs text-alerta">
+          {erro}
+        </p>
+      )}
+      {(enviarMidia.isPending || convertendo) && (
+        <p role="status" className="mb-2 px-1 text-xs text-apoio">
+          {convertendo ? "Preparando o áudio…" : "Enviando…"}
+        </p>
+      )}
+
+      {gravando ? (
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={cancelarGravacao} aria-label="Descartar áudio" className={cn(botaoQuadrado, "border border-borda text-apoio hover:text-alerta")}>
+            <Icone icone={Trash2} className="size-5" />
+          </button>
+          <p className="num flex min-h-11 flex-1 items-center gap-2 border border-alerta px-3 text-sm text-tatame" aria-live="polite">
+            <span aria-hidden className="size-2.5 animate-pulse bg-alerta" />
+            Gravando {mmss}
+          </p>
+          <button type="button" onClick={enviarGravacao} aria-label="Enviar áudio" className={cn(botaoQuadrado, "bg-limao text-podio hover:bg-[#c4ef2d]")}>
+            <Icone icone={SendHorizontal} className="size-5" />
+          </button>
+        </div>
+      ) : (
+        <div className="flex items-end gap-2">
+          <input
+            ref={arquivoRef}
+            type="file"
+            accept={TIPOS_ANEXO}
+            className="sr-only"
+            tabIndex={-1}
+            onChange={(e) => escolherArquivo(e.target.files?.[0])}
+          />
+          <button
+            type="button"
+            onClick={() => arquivoRef.current?.click()}
+            disabled={ocupado}
+            aria-label="Anexar foto, vídeo ou documento"
+            title="Anexar (o texto digitado vira a legenda)"
+            className={cn(botaoQuadrado, "border border-borda text-tatame hover:border-tatame")}
+          >
+            <Icone icone={Paperclip} className="size-5" />
+          </button>
+          <label className="min-w-0 flex-1">
+            <span className="sr-only">Mensagem</span>
+            <textarea
+              value={texto}
+              onChange={(e) => setTexto(e.target.value)}
+              onKeyDown={aoTeclar}
+              rows={1}
+              maxLength={4096}
+              placeholder="Escreva uma resposta"
+              className="block max-h-40 min-h-11 w-full resize-y border border-borda bg-podio px-3 py-2.5 text-sm text-tatame placeholder:text-apoio focus:border-tatame focus:outline-none"
+            />
+          </label>
+          {texto.trim() ? (
+            <button type="submit" disabled={ocupado} aria-label="Enviar" className={cn(botaoQuadrado, "bg-limao text-podio hover:bg-[#c4ef2d]")}>
+              <Icone icone={SendHorizontal} className="size-5" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={comecarGravacao}
+              disabled={ocupado}
+              aria-label="Gravar áudio"
+              className={cn(botaoQuadrado, "bg-limao text-podio hover:bg-[#c4ef2d]")}
+            >
+              <Icone icone={Mic} className="size-5" />
+            </button>
+          )}
+        </div>
+      )}
+    </form>
+  );
+}
+
+/** Fora da janela de 24 h (ou primeira mensagem): só com modelo aprovado pela Meta. */
+function IniciarConversa({
+  telefone,
+  leadId,
+  nome,
+  jaConversou,
+}: {
+  telefone: string;
+  leadId: number | null;
+  nome: string;
+  jaConversou: boolean;
+}) {
+  const modelos = useModelos(true);
+  const enviar = useEnviarModelo(telefone);
+  const [escolhido, setEscolhido] = useState<ModeloWhatsapp | null>(null);
+  const [valores, setValores] = useState<string[]>([]);
+  const primeiroNome = nome.split(" ")[0] ?? "";
+
+  function escolher(m: ModeloWhatsapp | null) {
+    setEscolhido(m);
+    // {{1}} costuma ser o nome do contato: já vem preenchido.
+    setValores(m ? Array.from({ length: m.variaveis }, (_, i) => (i === 0 && /^\D/.test(primeiroNome) ? primeiroNome : "")) : []);
+    enviar.reset();
+  }
+
+  const previa = escolhido?.corpo.replace(/\{\{(\d+)\}\}/g, (_, n) => valores[Number(n) - 1] || `{{${n}}}`) ?? "";
+  const completo = !!escolhido && valores.every((v) => v.trim());
+
+  return (
+    <div className="flex flex-col gap-3 border-t border-borda p-3">
+      <p className="flex items-start gap-2 text-xs text-apoio">
+        <Icone icone={Clock3} className="mt-px size-3.5 shrink-0" />
+        {jaConversou
+          ? "Passaram 24 horas desde a última mensagem do cliente. Para chamar de novo, a Meta exige um modelo aprovado."
+          : "Para iniciar a conversa, a Meta exige um modelo de mensagem aprovado. Quando o cliente responder, a conversa fica livre por 24 horas (texto, áudio e arquivos)."}
+      </p>
+
+      {modelos.isPending ? (
+        <SkeletonLinhas linhas={2} altura="h-11" />
+      ) : modelos.isError ? (
+        <p role="alert" className="border-l-2 border-alerta px-2 text-xs text-alerta">
+          {modelos.error.message}
+        </p>
+      ) : modelos.data.length === 0 ? (
+        <p className="border-l-2 border-borda px-2 text-xs text-tatame">
+          Nenhum modelo aprovado ainda. Crie um em Gerenciador do WhatsApp → Modelos de mensagem → Criar modelo (ex.: "Olá
+          {" {{1}}"}, aqui é o Marco da Nuvox…") e aguarde a aprovação da Meta.
+        </p>
+      ) : (
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!escolhido || !completo) return;
+            enviar.mutate({ nome: escolhido.nome, idioma: escolhido.idioma, variaveis: valores, leadId });
+          }}
+        >
+          <label className="flex flex-col gap-1.5">
+            <span className="rotulo">Modelo</span>
+            <select
+              value={escolhido ? `${escolhido.nome}|${escolhido.idioma}` : ""}
+              onChange={(e) => escolher(modelos.data.find((m) => `${m.nome}|${m.idioma}` === e.target.value) ?? null)}
+              className="min-h-11 border border-borda bg-podio px-3 text-sm text-tatame focus:border-tatame focus:outline-none"
+            >
+              <option value="">Escolha um modelo</option>
+              {modelos.data.map((m) => (
+                <option key={`${m.nome}|${m.idioma}`} value={`${m.nome}|${m.idioma}`}>
+                  {m.nome} ({m.idioma})
+                </option>
+              ))}
+            </select>
+          </label>
+          {escolhido && (
+            <>
+              {valores.map((v, i) => (
+                <label key={i} className="flex flex-col gap-1.5">
+                  <span className="rotulo">Campo {`{{${i + 1}}}`}</span>
+                  <input
+                    value={v}
+                    onChange={(e) => setValores((vs) => vs.map((x, j) => (j === i ? e.target.value : x)))}
+                    className="min-h-11 border border-borda bg-podio px-3 text-sm text-tatame focus:border-tatame focus:outline-none"
+                  />
+                </label>
+              ))}
+              <p className="whitespace-pre-wrap border border-borda bg-podio px-3 py-2 text-sm text-tatame">{previa}</p>
+              <p className="text-[11px] text-apoio">
+                Mensagens com modelo são cobradas pela Meta e precisam de forma de pagamento cadastrada na conta do WhatsApp.
+              </p>
+            </>
+          )}
+          {enviar.isError && (
+            <p role="alert" className="border-l-2 border-alerta px-2 text-xs text-alerta">
+              {enviar.error.message}
+            </p>
+          )}
+          {enviar.isSuccess && (
+            <p role="status" className="border-l-2 border-limao px-2 text-xs text-tatame">
+              Enviado. Quando o cliente responder, a conversa abre aqui.
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={!completo || enviar.isPending}
+            className="flex min-h-11 items-center justify-center gap-2 bg-limao px-4 font-titulo text-[13px] text-podio hover:bg-[#c4ef2d] disabled:opacity-40"
+          >
+            <Icone icone={SendHorizontal} className="size-4" />
+            {enviar.isPending ? "Enviando…" : "Enviar modelo"}
+          </button>
+        </form>
+      )}
+    </div>
+  );
 }

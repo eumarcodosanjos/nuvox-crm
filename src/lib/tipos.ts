@@ -208,3 +208,13 @@ export interface ConversaWhatsapp {
   janelaAteEm: string | null;
   janelaAberta: boolean;
 }
+
+/** Modelo de mensagem aprovado pela Meta (para iniciar conversa fora da janela de 24 h). */
+export interface ModeloWhatsapp {
+  nome: string;
+  idioma: string;
+  categoria: string;
+  corpo: string;
+  /** Quantos campos {{1}}, {{2}}… o corpo tem. */
+  variaveis: number;
+}

@@ -99,7 +99,7 @@ export function NegocioCard({
         )}
       />
       <div className="absolute bottom-px right-px flex items-center">
-        <BotaoWhatsapp nome={negocio.leadNome} telefone={negocio.telefone} conversa={negocio.conversaWhatsapp} />
+        <BotaoWhatsapp leadId={negocio.leadId} nome={negocio.leadNome} telefone={negocio.telefone} conversa={negocio.conversaWhatsapp} />
         <a
           href={`https://kime-prototipo-navegacao.eumarcoodosanjos.chatgpt.site/api/nuvox-crm/negocios/${negocio.id}/abrir`}
           aria-label={`Reuniões de ${negocio.leadNome}`}

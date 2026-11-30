@@ -91,8 +91,9 @@ type MensagemMeta = {
   text?: { body?: string };
   image?: { id?: string; caption?: string };
   audio?: { id?: string };
-  video?: { caption?: string };
-  document?: { caption?: string; filename?: string };
+  video?: { id?: string; caption?: string };
+  document?: { id?: string; caption?: string; filename?: string };
+  sticker?: { id?: string };
   button?: { text?: string };
   interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } };
   reaction?: { emoji?: string };
@@ -170,7 +171,13 @@ export async function receberWebhook(req: Request): Promise<Response> {
         if (!m.id || !m.from || !/^\d{8,15}$/.test(m.from)) continue;
         const contato = v.contacts?.find((c) => c.wa_id === m.from);
         const leadId = await leadDoTelefone(m.from, contato?.profile?.name);
-        const midia = m.type === "image" ? m.image?.id : m.type === "audio" ? m.audio?.id : undefined;
+        const midia =
+          m.type === "image" ? m.image?.id
+          : m.type === "audio" ? m.audio?.id
+          : m.type === "video" ? m.video?.id
+          : m.type === "document" ? m.document?.id
+          : m.type === "sticker" ? m.sticker?.id
+          : undefined;
         await consultar(
           `INSERT INTO mensagens_whatsapp (wamid, lead_id, telefone, direcao, tipo, texto, status, criado_em, midia_id)
            VALUES (?, ?, ?, 'entrada', ?, ?, 'recebida', ?, ?)
@@ -597,14 +604,31 @@ export async function mensagensDaConversa(telefone: string): Promise<MensagemWha
   }));
 }
 
+/** Tipos aceitos por formato (os mesmos que a Meta aceita no WhatsApp). */
 const TIPOS_MIDIA: Record<string, string[]> = {
   image: ["image/jpeg", "image/png"],
+  sticker: ["image/webp"],
   audio: ["audio/aac", "audio/amr", "audio/mpeg", "audio/mp4", "audio/ogg"],
+  video: ["video/mp4", "video/3gpp"],
+  document: [
+    "application/pdf",
+    "text/plain",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.ms-powerpoint",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ],
 };
 
+/** Nome de arquivo seguro para o cabeçalho Content-Disposition. */
+const nomeArquivo = (nome: string | null) =>
+  (nome ?? "arquivo").replace(/[^\p{L}\p{N}._ -]/gu, "").trim().slice(0, 100) || "arquivo";
+
 export async function abrirMidia(telefone: string, id: number): Promise<Response> {
-  const [mensagem] = await consultar<{ midia_id: string; tipo: string }>(
-    "SELECT midia_id, tipo FROM mensagens_whatsapp WHERE id = ? AND telefone = ? AND direcao = 'entrada' AND midia_id IS NOT NULL",
+  const [mensagem] = await consultar<{ midia_id: string; tipo: string; texto: string | null }>(
+    "SELECT midia_id, tipo, texto FROM mensagens_whatsapp WHERE id = ? AND telefone = ? AND midia_id IS NOT NULL",
     [id, telefone],
   );
   const tipos = mensagem && TIPOS_MIDIA[mensagem.tipo];
@@ -632,9 +656,12 @@ export async function abrirMidia(telefone: string, id: number): Promise<Response
     await arquivo.body?.cancel();
     throw new ErroWhatsapp("Mídia indisponível.", 502);
   }
-  return new Response(arquivo.body, {
-    headers: { "Content-Type": contentType, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" },
-  });
+  const headers = new Headers({ "Content-Type": contentType, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
+  // Documento sempre como download (nunca aberto como página no domínio do CRM).
+  if (mensagem.tipo === "document") {
+    headers.set("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(nomeArquivo(mensagem.texto))}`);
+  }
+  return new Response(arquivo.body, { headers });
 }
 
 export async function marcarComoLidas(telefone: string): Promise<void> {
@@ -646,66 +673,185 @@ export async function marcarComoLidas(telefone: string): Promise<void> {
 
 /* ── Envio ─────────────────────────────────────────────────────── */
 
-/** Responde com texto livre. Só dentro da janela de 24 h aberta pela última mensagem do cliente. */
-export async function enviarTexto(telefone: string, corpo: unknown): Promise<MensagemWhatsapp> {
-  const texto = typeof (corpo as { texto?: unknown })?.texto === "string" ? (corpo as { texto: string }).texto.trim() : "";
-  if (!texto) throw new ErroWhatsapp("Escreva a mensagem.", 400);
-  if (texto.length > 4096) throw new ErroWhatsapp("Mensagem longa demais (máximo de 4.096 caracteres).", 400);
-
-  const token = variavel("WHATSAPP_TOKEN");
-  const numeroId = await numeroConfigurado();
-  if (!token || !numeroId) throw new ErroWhatsapp("WhatsApp ainda não configurado no servidor.", 503);
-
+/** Última mensagem recebida desse número: diz se a janela de 24 h está aberta e de qual lead é. */
+async function janelaDe(telefone: string): Promise<{ aberta: boolean; leadId: number | null }> {
   const [ultima] = await consultar<{ criado_em: string; lead_id: number | null }>(
     `SELECT criado_em, lead_id FROM mensagens_whatsapp
       WHERE telefone = ? AND direcao = 'entrada' ORDER BY criado_em DESC, id DESC LIMIT 1`,
     [telefone],
   );
-  if (!ultima) throw new ErroWhatsapp("Esse número ainda não mandou mensagem para a Nuvox.", 404);
-  if (Date.parse(ultima.criado_em) + JANELA_MS <= Date.now()) {
-    throw new ErroWhatsapp(
-      "Passaram 24 horas desde a última mensagem do cliente. Pela regra da Meta, agora só dá para chamar com um modelo de mensagem aprovado.",
-      409,
-    );
-  }
+  return { aberta: !!ultima && Date.parse(ultima.criado_em) + JANELA_MS > Date.now(), leadId: ultima?.lead_id ?? null };
+}
 
-  const versao = variavel("WHATSAPP_GRAPH_VERSION") || VERSAO_PADRAO;
-  const resp = await fetch(`https://graph.facebook.com/${versao}/${encodeURIComponent(numeroId)}/messages`, {
+const MSG_JANELA =
+  "Passaram 24 horas desde a última mensagem do cliente (ou ele ainda não escreveu). Pela regra da Meta, agora só dá para chamar com um modelo de mensagem aprovado.";
+
+/** Envia uma mensagem pela Graph API e devolve o wamid. */
+async function enviarParaMeta(telefone: string, conteudo: Record<string, unknown>): Promise<string> {
+  const numeroId = await numeroConfigurado();
+  if (!variavel("WHATSAPP_TOKEN") || !numeroId) throw new ErroWhatsapp("WhatsApp ainda não configurado no servidor.", 503);
+  const r = await graph<{ messages?: { id?: string }[] }>(`${encodeURIComponent(numeroId)}/messages`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      messaging_product: "whatsapp",
-      recipient_type: "individual",
-      to: telefone,
-      type: "text",
-      text: { body: texto, preview_url: false },
-    }),
+    body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: telefone, ...conteudo }),
   });
-  const resposta = (await resp.json().catch(() => null)) as {
-    messages?: { id?: string }[];
-    error?: { message?: string; error_user_msg?: string };
-  } | null;
-  const wamid = resposta?.messages?.[0]?.id;
-  if (!resp.ok || !wamid) {
-    const motivo = resposta?.error?.error_user_msg || resposta?.error?.message || `HTTP ${resp.status}`;
-    throw new ErroWhatsapp(`A Meta recusou o envio: ${motivo}`, 502);
-  }
+  const wamid = r.ok ? r.dados.messages?.[0]?.id : undefined;
+  if (!wamid) throw new ErroWhatsapp(`A Meta recusou o envio: ${r.ok ? "sem identificação da mensagem" : r.erro}`, 502);
+  return wamid;
+}
 
+async function salvarEnviada(
+  wamid: string,
+  leadId: number | null,
+  telefone: string,
+  tipo: string,
+  texto: string | null,
+  midiaId: string | null = null,
+): Promise<MensagemWhatsapp> {
   const [salva] = await consultar<{ id: number; criado_em: string }>(
-    `INSERT INTO mensagens_whatsapp (wamid, lead_id, telefone, direcao, tipo, texto, status, lida_no_crm)
-     VALUES (?, ?, ?, 'saida', 'text', ?, 'enviada', 1)
+    `INSERT INTO mensagens_whatsapp (wamid, lead_id, telefone, direcao, tipo, texto, status, lida_no_crm, midia_id)
+     VALUES (?, ?, ?, 'saida', ?, ?, 'enviada', 1, ?)
      RETURNING id, criado_em`,
-    [wamid, ultima.lead_id, telefone, texto],
+    [wamid, leadId, telefone, tipo, texto, midiaId],
   );
-  return {
-    id: salva!.id,
-    direcao: "saida",
-    tipo: "text",
-    texto,
-    status: "enviada",
-    erro: null,
-    criadoEm: salva!.criado_em,
-  };
+  return { id: salva!.id, direcao: "saida", tipo, texto, status: "enviada", erro: null, criadoEm: salva!.criado_em, temMidia: !!midiaId };
+}
+
+/** Responde com texto livre. Só dentro da janela de 24 h aberta pela última mensagem do cliente. */
+export async function enviarTexto(telefone: string, corpo: unknown): Promise<MensagemWhatsapp> {
+  const texto = typeof (corpo as { texto?: unknown })?.texto === "string" ? (corpo as { texto: string }).texto.trim() : "";
+  if (!texto) throw new ErroWhatsapp("Escreva a mensagem.", 400);
+  if (texto.length > 4096) throw new ErroWhatsapp("Mensagem longa demais (máximo de 4.096 caracteres).", 400);
+  const janela = await janelaDe(telefone);
+  if (!janela.aberta) throw new ErroWhatsapp(MSG_JANELA, 409);
+  const wamid = await enviarParaMeta(telefone, { type: "text", text: { body: texto, preview_url: false } });
+  return salvarEnviada(wamid, janela.leadId, telefone, "text", texto);
+}
+
+/** Limites da Meta por formato (em bytes). */
+const LIMITE_MIDIA: Record<string, number> = {
+  image: 5 * 1024 * 1024,
+  audio: 16 * 1024 * 1024,
+  video: 16 * 1024 * 1024,
+  document: 20 * 1024 * 1024,
+};
+
+/** Envia áudio, foto, vídeo ou documento (multipart: arquivo + legenda). Só dentro da janela de 24 h. */
+export async function enviarMidia(telefone: string, req: Request): Promise<MensagemWhatsapp> {
+  const form = await req.formData().catch(() => null);
+  const arquivo = form?.get("arquivo");
+  if (!arquivo || typeof arquivo === "string") throw new ErroWhatsapp("Envie um arquivo.", 400);
+  const mime = arquivo.type.split(";")[0]!.trim().toLowerCase();
+  const tipo = Object.keys(LIMITE_MIDIA).find((t) => TIPOS_MIDIA[t]!.includes(mime));
+  if (!tipo) throw new ErroWhatsapp("Formato não aceito pelo WhatsApp. Use foto (JPG/PNG), áudio, vídeo MP4 ou PDF/Office.", 415);
+  if (arquivo.size > LIMITE_MIDIA[tipo]!) {
+    throw new ErroWhatsapp(`Arquivo grande demais (máximo de ${Math.round(LIMITE_MIDIA[tipo]! / 1024 / 1024)} MB para esse formato).`, 413);
+  }
+  const legendaBruta = form?.get("legenda");
+  const legenda = typeof legendaBruta === "string" && legendaBruta.trim() ? legendaBruta.trim().slice(0, 1024) : null;
+
+  const janela = await janelaDe(telefone);
+  if (!janela.aberta) throw new ErroWhatsapp(MSG_JANELA, 409);
+  const numeroId = await numeroConfigurado();
+  if (!numeroId) throw new ErroWhatsapp("WhatsApp ainda não configurado no servidor.", 503);
+
+  // 1) sobe o arquivo para a Meta; 2) manda a mensagem apontando para ele
+  const envio = new FormData();
+  envio.append("messaging_product", "whatsapp");
+  envio.append("type", mime);
+  envio.append("file", arquivo, nomeArquivo(arquivo.name));
+  const token = variavel("WHATSAPP_TOKEN")!.trim();
+  const versao = variavel("WHATSAPP_GRAPH_VERSION") || VERSAO_PADRAO;
+  const subida = await fetch(`https://graph.facebook.com/${encodeURIComponent(versao)}/${encodeURIComponent(numeroId)}/media`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: envio,
+    redirect: "manual",
+  });
+  const dados = (await subida.json().catch(() => null)) as { id?: string; error?: { message?: string } } | null;
+  if (!subida.ok || !dados?.id) throw new ErroWhatsapp(`A Meta não aceitou o arquivo: ${dados?.error?.message ?? `HTTP ${subida.status}`}`, 502);
+
+  const nome = nomeArquivo(arquivo.name);
+  const midia: Record<string, unknown> = { id: dados.id };
+  if (legenda && tipo !== "audio") midia.caption = legenda;
+  if (tipo === "document") midia.filename = nome;
+  const wamid = await enviarParaMeta(telefone, { type: tipo, [tipo]: midia });
+  return salvarEnviada(wamid, janela.leadId, telefone, tipo, tipo === "document" ? (legenda ?? nome) : legenda, dados.id);
+}
+
+/* ── Modelos de mensagem (iniciar conversa) ────────────────────── */
+
+const CHAVE_WABA = "whatsapp_waba_id";
+
+/** Conta do WhatsApp do número em uso (descobre e guarda na primeira vez). */
+async function contaDoNumero(): Promise<string> {
+  const numeroId = await numeroConfigurado();
+  if (!numeroId) throw new ErroWhatsapp("WhatsApp ainda não configurado no servidor.", 503);
+  const salva = await lerConfig(CHAVE_WABA);
+  if (salva?.startsWith(numeroId + ":")) return salva.slice(numeroId.length + 1);
+  for (const id of ((await lerConfig(CHAVE_CONTAS)) ?? "").split(",").filter((x) => /^\d{1,32}$/.test(x))) {
+    const r = await graph<{ data?: { id: string }[] }>(`${id}/phone_numbers?fields=id`);
+    if (r.ok && r.dados.data?.some((n) => n.id === numeroId)) {
+      await gravarConfig(CHAVE_WABA, `${numeroId}:${id}`);
+      return id;
+    }
+  }
+  throw new ErroWhatsapp("Não achei a conta do WhatsApp desse número. Abra Conversas → Status → Atualizar e tente de novo.", 404);
+}
+
+export interface ModeloWhatsapp {
+  nome: string;
+  idioma: string;
+  categoria: string;
+  corpo: string;
+  variaveis: number;
+}
+
+type ComponenteMeta = { type: string; format?: string; text?: string };
+
+/** Modelos aprovados que o CRM sabe enviar (texto, com variáveis só no corpo). */
+export async function listarModelos(): Promise<ModeloWhatsapp[]> {
+  const conta = await contaDoNumero();
+  const r = await graph<{ data?: { name: string; language: string; status: string; category: string; components?: ComponenteMeta[] }[] }>(
+    `${conta}/message_templates?fields=name,language,status,category,components&limit=200`,
+  );
+  if (!r.ok) throw new ErroWhatsapp(`A Meta não listou os modelos: ${r.erro}`, 502);
+  return (r.dados.data ?? [])
+    .filter((m) => m.status === "APPROVED")
+    .filter((m) => {
+      const cab = m.components?.find((c) => c.type === "HEADER");
+      return !cab || (cab.format === "TEXT" && !/\{\{/.test(cab.text ?? ""));
+    })
+    .map((m) => {
+      const corpo = m.components?.find((c) => c.type === "BODY")?.text ?? "";
+      const nums = [...corpo.matchAll(/\{\{(\d+)\}\}/g)].map((x) => Number(x[1]));
+      return { nome: m.name, idioma: m.language, categoria: m.category, corpo, variaveis: nums.length ? Math.max(...nums) : 0 };
+    });
+}
+
+/** Inicia (ou retoma) a conversa com um modelo aprovado. Funciona fora da janela de 24 h. */
+export async function enviarModelo(telefone: string, corpo: unknown): Promise<MensagemWhatsapp> {
+  const c = (corpo ?? {}) as { nome?: unknown; idioma?: unknown; variaveis?: unknown; leadId?: unknown };
+  const nome = typeof c.nome === "string" ? c.nome : "";
+  const idioma = typeof c.idioma === "string" ? c.idioma : "";
+  const valores = Array.isArray(c.variaveis) ? c.variaveis.map((v) => String(v ?? "").trim().slice(0, 1000)) : [];
+  const modelo = (await listarModelos()).find((m) => m.nome === nome && m.idioma === idioma);
+  if (!modelo) throw new ErroWhatsapp("Modelo não encontrado ou ainda não aprovado pela Meta.", 404);
+  if (valores.length < modelo.variaveis || valores.slice(0, modelo.variaveis).some((v) => !v)) {
+    throw new ErroWhatsapp("Preencha todos os campos do modelo.", 400);
+  }
+  const usados = valores.slice(0, modelo.variaveis);
+  const componentes = usados.length ? [{ type: "body", parameters: usados.map((text) => ({ type: "text", text })) }] : [];
+  const wamid = await enviarParaMeta(telefone, {
+    type: "template",
+    template: { name: modelo.nome, language: { code: modelo.idioma }, components: componentes },
+  });
+
+  let leadId = Number(c.leadId);
+  if (!Number.isInteger(leadId) || leadId <= 0 || !(await consultar(`SELECT 1 FROM leads WHERE id = ?`, [leadId])).length) {
+    leadId = (await janelaDe(telefone)).leadId ?? (await leadDoTelefone(telefone)) ?? 0;
+  }
+  const texto = modelo.corpo.replace(/\{\{(\d+)\}\}/g, (_, n) => usados[Number(n) - 1] ?? "");
+  return salvarEnviada(wamid, leadId || null, telefone, "template", texto);
 }
 
 /** Telefone da rota: só dígitos, 8 a 15 (formato da Meta). */

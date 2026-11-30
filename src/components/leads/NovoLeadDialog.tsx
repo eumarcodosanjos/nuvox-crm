@@ -217,6 +217,7 @@ export function NovoLeadDialog({
         {edicao && carregado && (carregado.conversaWhatsapp || carregado.telefone) && (
           <div className="mt-4">
             <BotaoWhatsapp
+              leadId={carregado.id}
               nome={carregado.nome}
               telefone={carregado.telefone ?? null}
               conversa={carregado.conversaWhatsapp}

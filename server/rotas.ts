@@ -31,6 +31,9 @@
  *   GET    /api/whatsapp/conversas/:telefone           mensagens da conversa
  *   POST   /api/whatsapp/conversas/:telefone/lidas     marca as recebidas como vistas
  *   POST   /api/whatsapp/conversas/:telefone/mensagens { texto } (só na janela de 24 h)
+ *   POST   /api/whatsapp/conversas/:telefone/midia     multipart: arquivo + legenda (só na janela de 24 h)
+ *   GET    /api/whatsapp/modelos                       modelos aprovados que o CRM sabe enviar
+ *   POST   /api/whatsapp/conversas/:telefone/modelo    { nome, idioma, variaveis[], leadId? } inicia conversa
  */
 import { ErroBanco } from "./db.js";
 import { tratarKime } from "./kime.js";
@@ -91,13 +94,18 @@ export async function tratar(req: Request): Promise<Response> {
       if (!Number.isSafeInteger(id) || id < 1) return erro("Mídia não encontrada.", 404);
       return await whatsapp.abrirMidia(midia[1]!, id);
     }
-    const conversa = /^whatsapp\/conversas\/(\d{8,15})(?:\/(lidas|mensagens))?$/.exec(rota);
+    if (rota === "whatsapp/modelos" && req.method === "GET") return json(await whatsapp.listarModelos());
+    const conversa = /^whatsapp\/conversas\/(\d{8,15})(?:\/(lidas|mensagens|midia|modelo))?$/.exec(rota);
     if (conversa) {
       const [, telefone, acao] = conversa;
       if (!acao && req.method === "GET") return json(await whatsapp.mensagensDaConversa(telefone!));
       if (acao === "lidas" && req.method === "POST") {
         await whatsapp.marcarComoLidas(telefone!);
         return json({ ok: true });
+      }
+      if (acao === "midia" && req.method === "POST") return json(await whatsapp.enviarMidia(telefone!, req), 201);
+      if (acao === "modelo" && req.method === "POST") {
+        return json(await whatsapp.enviarModelo(telefone!, await req.json().catch(() => null)), 201);
       }
       if (acao === "mensagens" && req.method === "POST") {
         const corpo = await req.json().catch(() => null);
