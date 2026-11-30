@@ -249,3 +249,13 @@ export const avisosWhatsapp = sqliteTable("avisos_whatsapp", {
   resultado: text("resultado").notNull(),
   detalhe: text("detalhe"),
 });
+
+/**
+ * Configurações que o próprio CRM ajusta (nada secreto: tokens e chaves ficam nos segredos do Worker).
+ * Ex.: whatsapp_phone_number_id escolhido no painel de Status; whatsapp_diagnostico com o último resultado.
+ */
+export const configuracoes = sqliteTable("configuracoes", {
+  chave: text("chave").primaryKey().notNull(),
+  valor: text("valor").notNull(),
+  atualizado_em: text("atualizado_em").notNull().default(agora),
+});

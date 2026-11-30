@@ -56,9 +56,30 @@ export function useEnviarMensagem(telefone: string) {
   });
 }
 
+export interface NumeroMeta {
+  id: string;
+  telefone?: string;
+  nome?: string;
+  situacao?: string;
+  verificacao?: string;
+  qualidade?: string;
+  emUso: boolean;
+}
+
+export interface ContaMeta {
+  id: string;
+  nome?: string;
+  webhookLigado: boolean | null;
+  numeros: NumeroMeta[];
+  erro?: string;
+}
+
 export interface StatusIntegracao {
   configuracao: { token: boolean; chaveSecreta: boolean; tokenVerificacao: boolean; numero: boolean };
-  numero: { ok: boolean; telefone?: string; nome?: string; situacao?: string; qualidade?: string; erro?: string } | null;
+  numeroEmUso: string | null;
+  token: { valido: boolean; expiraEm: string | null; erro?: string } | null;
+  contas: ContaMeta[];
+  pendencias: string[];
   avisos: { criadoEm: string; resultado: string; detalhe: string | null }[];
   mensagens: number;
 }
@@ -69,6 +90,16 @@ export function useStatusWhatsapp(ativo: boolean) {
     queryKey: ["whatsapp", "status"],
     queryFn: () => api<StatusIntegracao>("whatsapp/status"),
     enabled: ativo,
-    refetchInterval: ativo ? 20_000 : false,
+    refetchInterval: ativo ? 30_000 : false,
+  });
+}
+
+/** Ações do painel: escolher número, ligar webhook, registrar número. */
+export function useAcaoWhatsapp() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ caminho, corpo }: { caminho: string; corpo?: unknown }) =>
+      api<{ ok: true }>(caminho, { method: "POST", body: corpo === undefined ? undefined : JSON.stringify(corpo) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["whatsapp"] }),
   });
 }

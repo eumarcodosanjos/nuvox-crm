@@ -156,7 +156,7 @@ export async function receberWebhook(req: Request): Promise<Response> {
   let statusAtualizados = 0;
   let outroNumero: string | null = null;
 
-  const nossoNumero = variavel("WHATSAPP_PHONE_NUMBER_ID");
+  const nossoNumero = await numeroConfigurado();
   for (const entrada of aviso.entry ?? []) {
     for (const mudanca of entrada.changes ?? []) {
       const v = mudanca.value;
@@ -196,7 +196,7 @@ export async function receberWebhook(req: Request): Promise<Response> {
     }
   }
   if (outroNumero && !recebidas && !statusAtualizados) {
-    await registrarAviso("ignorado", `Aviso de outro número (identificação ${outroNumero}), diferente do WHATSAPP_PHONE_NUMBER_ID.`);
+    await registrarAviso("ignorado", `Aviso de outro número (identificação ${outroNumero}), diferente do número configurado no CRM.`);
   } else {
     await registrarAviso("ok", `${recebidas} mensagem(ns) recebida(s), ${statusAtualizados} status de envio.`);
   }
@@ -213,64 +213,234 @@ async function registrarAviso(resultado: string, detalhe: string | null) {
   }
 }
 
+/* ── Configuração guardada no banco ────────────────────────────── */
+
+const CHAVE_NUMERO = "whatsapp_phone_number_id";
+const CHAVE_DIAGNOSTICO = "whatsapp_diagnostico";
+
+async function lerConfig(chave: string): Promise<string | null> {
+  try {
+    const [linha] = await consultar<{ valor: string }>(`SELECT valor FROM configuracoes WHERE chave = ?`, [chave]);
+    return linha?.valor ?? null;
+  } catch {
+    return null; // tabela ainda não criada: usa só as variáveis do Worker
+  }
+}
+
+async function gravarConfig(chave: string, valor: string) {
+  await consultar(
+    `INSERT INTO configuracoes (chave, valor) VALUES (?, ?)
+     ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor,
+       atualizado_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+    [chave, valor],
+  );
+}
+
+/** Número em uso: o escolhido no painel de Status (banco) ou, se não houver, a variável do Worker. */
+async function numeroConfigurado(): Promise<string | undefined> {
+  return (await lerConfig(CHAVE_NUMERO)) ?? variavel("WHATSAPP_PHONE_NUMBER_ID")?.trim();
+}
+
+/* ── Graph API ─────────────────────────────────────────────────── */
+
+type RespostaGraph<T> = { ok: true; dados: T } | { ok: false; erro: string };
+
+async function graph<T>(caminho: string, init: RequestInit = {}): Promise<RespostaGraph<T>> {
+  const token = variavel("WHATSAPP_TOKEN")?.trim();
+  if (!token) return { ok: false, erro: "Falta o WHATSAPP_TOKEN." };
+  const versao = variavel("WHATSAPP_GRAPH_VERSION") || VERSAO_PADRAO;
+  try {
+    const resp = await fetch(`https://graph.facebook.com/${encodeURIComponent(versao)}/${caminho}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...init.headers },
+      redirect: "manual",
+      signal: AbortSignal.timeout(8000),
+    });
+    const corpo = (await resp.json().catch(() => null)) as (T & { error?: { message?: string; error_user_msg?: string } }) | null;
+    if (!resp.ok || !corpo || corpo.error) {
+      return { ok: false, erro: corpo?.error?.error_user_msg || corpo?.error?.message || `HTTP ${resp.status}` };
+    }
+    return { ok: true, dados: corpo };
+  } catch {
+    return { ok: false, erro: "A Meta não respondeu a tempo." };
+  }
+}
+
 /* ── Diagnóstico (tela de Conversas) ───────────────────────────── */
+
+export interface NumeroMeta {
+  id: string;
+  telefone?: string;
+  nome?: string;
+  situacao?: string;
+  verificacao?: string;
+  qualidade?: string;
+  emUso: boolean;
+}
+
+export interface ContaMeta {
+  id: string;
+  nome?: string;
+  webhookLigado: boolean | null;
+  numeros: NumeroMeta[];
+  erro?: string;
+}
 
 export interface StatusIntegracao {
   configuracao: { token: boolean; chaveSecreta: boolean; tokenVerificacao: boolean; numero: boolean };
-  numero: { ok: boolean; telefone?: string; nome?: string; situacao?: string; qualidade?: string; erro?: string } | null;
+  numeroEmUso: string | null;
+  token: { valido: boolean; expiraEm: string | null; erro?: string } | null;
+  contas: ContaMeta[];
+  /** Resumo do que falta, em português. */
+  pendencias: string[];
   avisos: { criadoEm: string; resultado: string; detalhe: string | null }[];
   mensagens: number;
 }
 
-/** O que está configurado, como a Meta vê o número e os últimos avisos que chegaram. */
+/**
+ * Pergunta à Meta o que o token enxerga: contas do WhatsApp, números (com a identificação certa),
+ * se o app está assinado no webhook de cada conta. Guarda um resumo (sem segredos) no banco.
+ */
 export async function statusIntegracao(): Promise<StatusIntegracao> {
-  const token = variavel("WHATSAPP_TOKEN");
-  const numeroId = variavel("WHATSAPP_PHONE_NUMBER_ID");
+  const token = variavel("WHATSAPP_TOKEN")?.trim();
+  const numeroEmUso = (await numeroConfigurado()) ?? null;
   const configuracao = {
     token: !!token,
     chaveSecreta: !!variavel("WHATSAPP_APP_SECRET"),
     tokenVerificacao: !!variavel("WHATSAPP_VERIFY_TOKEN"),
-    numero: !!numeroId,
+    numero: !!numeroEmUso,
   };
+  const pendencias: string[] = [];
+  let infoToken: StatusIntegracao["token"] = null;
+  const contas: ContaMeta[] = [];
 
-  let numero: StatusIntegracao["numero"] = null;
-  if (token && numeroId) {
-    try {
-      const versao = variavel("WHATSAPP_GRAPH_VERSION") || VERSAO_PADRAO;
-      const url = new URL(`https://graph.facebook.com/${encodeURIComponent(versao)}/${encodeURIComponent(numeroId)}`);
-      url.searchParams.set("fields", "display_phone_number,verified_name,status,quality_rating");
-      const resp = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) });
-      const dados = (await resp.json().catch(() => null)) as {
-        display_phone_number?: string;
-        verified_name?: string;
-        status?: string;
-        quality_rating?: string;
+  if (token) {
+    // O próprio token pode ser inspecionado com ele mesmo.
+    const dbg = await graph<{
+      data?: {
+        is_valid?: boolean;
+        expires_at?: number;
+        granular_scopes?: { scope: string; target_ids?: string[] }[];
         error?: { message?: string };
-      } | null;
-      numero = resp.ok
-        ? {
-            ok: true,
-            telefone: dados?.display_phone_number,
-            nome: dados?.verified_name,
-            situacao: dados?.status,
-            qualidade: dados?.quality_rating,
-          }
-        : { ok: false, erro: dados?.error?.message ?? `HTTP ${resp.status}` };
-    } catch {
-      numero = { ok: false, erro: "A Meta não respondeu a tempo." };
+      };
+    }>(`debug_token?input_token=${encodeURIComponent(token)}`);
+    const d = dbg.ok ? dbg.dados.data : undefined;
+    infoToken = dbg.ok
+      ? {
+          valido: !!d?.is_valid,
+          expiraEm: d?.expires_at ? new Date(d.expires_at * 1000).toISOString() : null,
+          erro: d?.is_valid ? undefined : d?.error?.message,
+        }
+      : { valido: false, expiraEm: null, erro: dbg.erro };
+
+    const idsContas = new Set<string>();
+    for (const g of d?.granular_scopes ?? []) {
+      if (g.scope.startsWith("whatsapp_business_")) for (const id of g.target_ids ?? []) if (/^\d{1,32}$/.test(id)) idsContas.add(id);
     }
+    const appId = variavel("WHATSAPP_APP_ID")?.trim();
+
+    for (const id of [...idsContas].slice(0, 10)) {
+      const [info, nums, apps] = await Promise.all([
+        graph<{ name?: string }>(`${id}?fields=name`),
+        graph<{ data?: { id: string; display_phone_number?: string; verified_name?: string; status?: string; code_verification_status?: string; quality_rating?: string }[] }>(
+          `${id}/phone_numbers?fields=id,display_phone_number,verified_name,status,code_verification_status,quality_rating`,
+        ),
+        graph<{ data?: { whatsapp_business_api_data?: { id?: string; name?: string } }[] }>(`${id}/subscribed_apps`),
+      ]);
+      const assinados = apps.ok ? (apps.dados.data ?? []) : null;
+      contas.push({
+        id,
+        nome: info.ok ? info.dados.name : undefined,
+        webhookLigado:
+          assinados == null
+            ? null
+            : appId
+              ? assinados.some((a) => a.whatsapp_business_api_data?.id === appId)
+              : assinados.length > 0,
+        numeros: nums.ok
+          ? (nums.dados.data ?? []).map((n) => ({
+              id: n.id,
+              telefone: n.display_phone_number,
+              nome: n.verified_name,
+              situacao: n.status,
+              verificacao: n.code_verification_status,
+              qualidade: n.quality_rating,
+              emUso: n.id === numeroEmUso,
+            }))
+          : [],
+        erro: nums.ok ? undefined : nums.erro,
+      });
+    }
+
+    if (!infoToken.valido) pendencias.push("O token não é válido (vencido ou copiado errado). Gere outro na Meta e troque o WHATSAPP_TOKEN.");
+    else if (!contas.length) pendencias.push("O token não dá acesso a nenhuma conta do WhatsApp. Gere de novo marcando a conta do número novo.");
+    const emUso = contas.flatMap((c) => c.numeros.map((n) => ({ c, n }))).find((x) => x.n.emUso);
+    if (numeroEmUso && contas.some((c) => c.id === numeroEmUso)) {
+      pendencias.push("A identificação configurada é a da CONTA do WhatsApp, não a do número. Escolha o número abaixo.");
+    } else if (!emUso && contas.length) {
+      pendencias.push(
+        "O número configurado não está entre os que o token enxerga. Se o número novo não aparece abaixo, gere o token de novo na Meta marcando a conta do número novo; se aparece, toque em \"Usar este número\".",
+      );
+    }
+    if (emUso && emUso.n.situacao && emUso.n.situacao !== "CONNECTED") {
+      pendencias.push(`O número ${emUso.n.telefone ?? ""} está "${emUso.n.situacao}" na Meta: falta registrar o número na API.`);
+    }
+    if (emUso && emUso.c.webhookLigado === false) {
+      pendencias.push("O app não está ligado ao webhook da conta desse número: as mensagens não chegam ao CRM.");
+    }
+  } else {
+    pendencias.push("Falta o WHATSAPP_TOKEN na Cloudflare.");
   }
+  if (!configuracao.chaveSecreta) pendencias.push("Falta o WHATSAPP_APP_SECRET na Cloudflare.");
 
   const avisos = await consultar<{ criado_em: string; resultado: string; detalhe: string | null }>(
     `SELECT criado_em, resultado, detalhe FROM avisos_whatsapp ORDER BY id DESC LIMIT 10`,
   );
   const [total] = await consultar<{ n: number }>(`SELECT count(*) AS n FROM mensagens_whatsapp`);
-  return {
+  const resultado: StatusIntegracao = {
     configuracao,
-    numero,
+    numeroEmUso,
+    token: infoToken,
+    contas,
+    pendencias,
     avisos: avisos.map((a) => ({ criadoEm: a.criado_em, resultado: a.resultado, detalhe: a.detalhe })),
     mensagens: Number(total?.n ?? 0),
   };
+  // Resumo sem segredos, para conferir a integração direto no banco.
+  await gravarConfig(
+    CHAVE_DIAGNOSTICO,
+    JSON.stringify({ em: new Date().toISOString(), numeroEmUso, token: infoToken, contas, pendencias }),
+  ).catch(() => {});
+  return resultado;
+}
+
+/** Escolhe o número que o CRM usa (precisa ser um dos que o token enxerga). */
+export async function escolherNumero(corpo: unknown): Promise<{ ok: true }> {
+  const id = String((corpo as { id?: unknown })?.id ?? "");
+  if (!/^\d{1,32}$/.test(id)) throw new ErroWhatsapp("Identificação inválida.", 400);
+  const info = await graph<{ id: string }>(`${id}?fields=id,display_phone_number`);
+  if (!info.ok) throw new ErroWhatsapp(`A Meta não confirmou esse número: ${info.erro}`, 400);
+  await gravarConfig(CHAVE_NUMERO, id);
+  return { ok: true };
+}
+
+/** Liga o app ao webhook da conta do WhatsApp (sem isso, as mensagens não chegam). */
+export async function ligarWebhook(contaId: string): Promise<{ ok: true }> {
+  const r = await graph<{ success?: boolean }>(`${contaId}/subscribed_apps`, { method: "POST" });
+  if (!r.ok) throw new ErroWhatsapp(`A Meta não ligou o webhook: ${r.erro}`, 502);
+  return { ok: true };
+}
+
+/** Registra o número na API (situação "Conectado"). O PIN de 6 dígitos vira a verificação em duas etapas. */
+export async function registrarNumero(numeroId: string, corpo: unknown): Promise<{ ok: true }> {
+  const pin = String((corpo as { pin?: unknown })?.pin ?? "");
+  if (!/^\d{6}$/.test(pin)) throw new ErroWhatsapp("O PIN precisa ter 6 dígitos.", 400);
+  const r = await graph<{ success?: boolean }>(`${numeroId}/register`, {
+    method: "POST",
+    body: JSON.stringify({ messaging_product: "whatsapp", pin }),
+  });
+  if (!r.ok) throw new ErroWhatsapp(`A Meta não registrou o número: ${r.erro}`, 502);
+  return { ok: true };
 }
 
 /* ── Lead pelo telefone ────────────────────────────────────────── */
@@ -425,7 +595,7 @@ export async function abrirMidia(telefone: string, id: number): Promise<Response
   const tipos = mensagem && TIPOS_MIDIA[mensagem.tipo];
   if (!mensagem || !tipos) throw new ErroWhatsapp("Mídia não encontrada.", 404);
   const token = variavel("WHATSAPP_TOKEN");
-  const numeroId = variavel("WHATSAPP_PHONE_NUMBER_ID");
+  const numeroId = await numeroConfigurado();
   if (!token || !numeroId) throw new ErroWhatsapp("WhatsApp ainda não configurado no servidor.", 503);
 
   const versao = variavel("WHATSAPP_GRAPH_VERSION") || VERSAO_PADRAO;
@@ -468,7 +638,7 @@ export async function enviarTexto(telefone: string, corpo: unknown): Promise<Men
   if (texto.length > 4096) throw new ErroWhatsapp("Mensagem longa demais (máximo de 4.096 caracteres).", 400);
 
   const token = variavel("WHATSAPP_TOKEN");
-  const numeroId = variavel("WHATSAPP_PHONE_NUMBER_ID");
+  const numeroId = await numeroConfigurado();
   if (!token || !numeroId) throw new ErroWhatsapp("WhatsApp ainda não configurado no servidor.", 503);
 
   const [ultima] = await consultar<{ criado_em: string; lead_id: number | null }>(

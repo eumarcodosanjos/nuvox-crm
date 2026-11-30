@@ -23,7 +23,10 @@
  *   GET    /api/whatsapp/webhook                       verificação da Meta (hub.challenge)
  *   POST   /api/whatsapp/webhook                       avisos da Meta (assinatura obrigatória)
  *   GET    /api/whatsapp/nao-lidas                     total de mensagens não lidas
- *   GET    /api/whatsapp/status                        configuração, número na Meta e últimos avisos
+ *   GET    /api/whatsapp/status                        configuração, contas/números que o token vê e últimos avisos
+ *   POST   /api/whatsapp/numero                        { id } escolhe o número usado pelo CRM
+ *   POST   /api/whatsapp/contas/:id/webhook            liga o app ao webhook da conta do WhatsApp
+ *   POST   /api/whatsapp/numeros/:id/registrar         { pin } registra o número na API
  *   GET    /api/whatsapp/conversas                     uma linha por telefone
  *   GET    /api/whatsapp/conversas/:telefone           mensagens da conversa
  *   POST   /api/whatsapp/conversas/:telefone/lidas     marca as recebidas como vistas
@@ -73,6 +76,15 @@ export async function tratar(req: Request): Promise<Response> {
     }
     if (rota === "whatsapp/conversas" && req.method === "GET") return json(await whatsapp.listarConversas());
     if (rota === "whatsapp/status" && req.method === "GET") return json(await whatsapp.statusIntegracao());
+    if (rota === "whatsapp/numero" && req.method === "POST") {
+      return json(await whatsapp.escolherNumero(await req.json().catch(() => null)));
+    }
+    const contaWa = /^whatsapp\/contas\/(\d{1,32})\/webhook$/.exec(rota);
+    if (contaWa && req.method === "POST") return json(await whatsapp.ligarWebhook(contaWa[1]!));
+    const numeroWa = /^whatsapp\/numeros\/(\d{1,32})\/registrar$/.exec(rota);
+    if (numeroWa && req.method === "POST") {
+      return json(await whatsapp.registrarNumero(numeroWa[1]!, await req.json().catch(() => null)));
+    }
     const midia = /^whatsapp\/conversas\/(\d{8,15})\/midias\/(\d+)$/.exec(rota);
     if (midia && req.method === "GET") {
       const id = Number(midia[2]);
