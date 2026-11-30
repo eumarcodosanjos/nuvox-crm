@@ -315,3 +315,40 @@ export const pushInscricoes = sqliteTable("push_inscricoes", {
   endpoint: text("endpoint").primaryKey().notNull(),
   criado_em: text("criado_em").notNull().default(agora),
 });
+
+/* ── E-mail (Amazon SES) ───────────────────────────────────────── */
+
+/** Campanha de e-mail: assunto e texto com {nome}, {primeiro_nome}, {organizacao}, {produto}. */
+export const campanhasEmail = sqliteTable("campanhas_email", {
+  id: id(),
+  nome: text("nome").notNull(),
+  assunto: text("assunto").notNull(),
+  corpo: text("corpo").notNull(),
+  criada_em: text("criada_em").notNull().default(agora),
+});
+
+/** Um destinatário (um por endereço de e-mail na campanha). */
+export const campanhaEmailEnvios = sqliteTable(
+  "campanha_email_envios",
+  {
+    id: id(),
+    campanha_id: integer("campanha_id").notNull().references(() => campanhasEmail.id, { onDelete: "cascade" }),
+    lead_id: integer("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    email: text("email").notNull(),
+    nome: text("nome").notNull(),
+    message_id: text("message_id"),
+    status: text("status", { enum: STATUS_ENVIO }).notNull().default("pendente"),
+    erro: text("erro"),
+    enviado_em: text("enviado_em"),
+  },
+  (t) => [
+    index("campanha_email_envios_campanha_idx").on(t.campanha_id, t.status),
+    check("campanha_email_envios_status_check", sql`${t.status} IN (${lista(STATUS_ENVIO)})`),
+  ],
+);
+
+/** Quem pediu para não receber mais e-mails (nunca recebe de novo, em nenhuma campanha). */
+export const emailDescadastros = sqliteTable("email_descadastros", {
+  email: text("email").primaryKey().notNull(),
+  criado_em: text("criado_em").notNull().default(agora),
+});

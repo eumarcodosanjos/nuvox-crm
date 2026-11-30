@@ -57,6 +57,7 @@ import * as fluxo from "./fluxo.js";
 import * as campanhas from "./campanhas.js";
 import * as push from "./push.js";
 import * as whatsapp from "./whatsapp.js";
+import * as email from "./email.js";
 
 const json = (dados: unknown, status = 200) =>
   new Response(JSON.stringify(dados), {
@@ -88,6 +89,22 @@ export async function tratar(req: Request): Promise<Response> {
     if (rota === "whatsapp/webhook") {
       if (req.method === "GET") return whatsapp.verificarWebhook(url);
       if (req.method === "POST") return await whatsapp.receberWebhook(req);
+    }
+    // E-mail (Amazon SES). O descadastro é público: o link vai no e-mail e o Gmail/Yahoo fazem POST de um clique.
+    if (rota === "email/descadastro" && (req.method === "GET" || req.method === "POST")) return await email.descadastro(req);
+    if (rota === "email/status" && req.method === "GET") return json(await email.statusEmail());
+    if (rota === "email/remetente" && req.method === "PUT") return json(await email.definirRemetente(await req.json().catch(() => null)));
+    if (rota === "email/dominio" && req.method === "POST") return json(await email.cadastrarDominio());
+    if (rota === "email/producao" && req.method === "POST") return json(await email.pedirProducao(await req.json().catch(() => null)));
+    if (rota === "email/teste" && req.method === "POST") return json(await email.enviarTeste(await req.json().catch(() => null)));
+    if (rota === "email/campanhas" && req.method === "GET") return json(await email.listarCampanhas());
+    if (rota === "email/campanhas" && req.method === "POST") return json(await email.criarCampanha(await req.json().catch(() => null)), 201);
+    const campEmail = /^email\/campanhas\/(\d+)(?:\/(enviar|reenviar-falhas))?$/.exec(rota);
+    if (campEmail) {
+      const id = Number(campEmail[1]);
+      if (!campEmail[2] && req.method === "GET") return json(await email.detalheCampanha(id));
+      if (campEmail[2] === "enviar" && req.method === "POST") return json(await email.enviarLote(id));
+      if (campEmail[2] === "reenviar-falhas" && req.method === "POST") return json(await email.reenviarFalhas(id));
     }
     if (rota === "whatsapp/nao-lidas" && req.method === "GET") {
       return json({ total: await whatsapp.contarNaoLidas() });
@@ -229,6 +246,7 @@ export async function tratar(req: Request): Promise<Response> {
     if (e instanceof leads.ErroValidacao) return json({ erro: e.message, campos: e.campos }, 422);
     if (e instanceof whatsapp.ErroWhatsapp) return erro(e.message, e.status);
     if (e instanceof fluxo.ErroFluxo) return erro(e.message, e.status);
+    if (e instanceof email.ErroEmail) return erro(e.message, e.status);
     console.error(`[api] ${req.method} /${rota}`, e);
     const msg = e instanceof ErroBanco ? e.message : "Erro interno. Tente de novo em instantes.";
     return erro(msg, 500);

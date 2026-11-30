@@ -15,7 +15,8 @@ export default {
       return new Response("Nuvox CRM API", { status: 404 });
     }
     const rota = pathname.replace(/^\/api\/+/, "/api/").replace(/\/+$/, "");
-    if (rota !== "/api/whatsapp/webhook" && !rota.startsWith("/api/integracoes/kime/")) {
+    // Rotas públicas: webhook da Meta, integração Kime e o link de descadastro que vai nos e-mails.
+    if (rota !== "/api/whatsapp/webhook" && rota !== "/api/email/descadastro" && !rota.startsWith("/api/integracoes/kime/")) {
       const negada = await autorizarCRM(request, env, rota);
       if (negada) return negada;
     }

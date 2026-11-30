@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Check, CheckCheck, MessageSquareReply, Plus, RotateCcw, Search, Send, TriangleAlert } from "lucide-react";
 import { CabecalhoPagina } from "@/components/app/CabecalhoPagina";
+import { CampanhasEmail } from "@/components/email/CampanhasEmail";
 import { Erro, SkeletonLinhas, Vazio } from "@/components/dashboard/Estados";
 import { Icone } from "@/components/marca/Icone";
 import { COLUNAS, tituloEtapa } from "@/components/pipeline/etapas";
@@ -28,22 +29,47 @@ export default function Campanhas() {
   const { id } = useParams<{ id?: string }>();
   const [criar, setCriar] = useState<Inicial | "nova" | null>(null);
   const campanhaId = Number(id) || null;
+  const [params, setParams] = useSearchParams();
+  const email = params.get("canal") === "email";
+  const trocarCanal = (canal: "whatsapp" | "email") => setParams(canal === "email" ? { canal } : {}, { replace: true });
 
   return (
     <div className="flex flex-col gap-4 sm:gap-6">
       <div className={cn(campanhaId && "max-lg:hidden")}>
         <CabecalhoPagina sobretitulo={<span className="rotulo">Comercial</span>} titulo="Campanhas">
-          <button
+          {!email && <button
             type="button"
             onClick={() => setCriar("nova")}
             className="flex min-h-11 flex-1 items-center justify-center gap-2 bg-limao px-4 font-titulo text-[12px] text-podio hover:bg-[#c4ef2d] sm:flex-none"
           >
             <Icone icone={Plus} className="size-4" strokeWidth={3} />
             Nova campanha
-          </button>
+          </button>}
         </CabecalhoPagina>
       </div>
-      {campanhaId ? <Detalhe id={campanhaId} aoSegundoContato={setCriar} /> : <Lista />}
+      {!campanhaId && (
+        <div role="tablist" aria-label="Canal" className="flex w-max border border-borda">
+          {(["whatsapp", "email"] as const).map((c) => {
+            const ativo = (c === "email") === email;
+            return (
+              <button
+                key={c}
+                type="button"
+                role="tab"
+                aria-selected={ativo}
+                onClick={() => trocarCanal(c)}
+                className={cn(
+                  "min-h-11 px-4 text-[11px] font-semibold uppercase tracking-rotulo",
+                  ativo ? "bg-tatame text-podio" : "text-apoio hover:text-tatame",
+                )}
+              >
+                {c === "email" ? "E-mail" : "WhatsApp"}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {email && !campanhaId ? <CampanhasEmail /> : campanhaId ? <Detalhe id={campanhaId} aoSegundoContato={setCriar} /> : <Lista />}
       {criar && <NovaCampanha inicial={criar === "nova" ? null : criar} aoFechar={() => setCriar(null)} />}
     </div>
   );
