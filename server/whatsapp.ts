@@ -217,6 +217,8 @@ async function registrarAviso(resultado: string, detalhe: string | null) {
 
 const CHAVE_NUMERO = "whatsapp_phone_number_id";
 const CHAVE_DIAGNOSTICO = "whatsapp_diagnostico";
+/** Contas do WhatsApp já vistas (a Meta nem sempre lista as contas no token de usuário do sistema). */
+const CHAVE_CONTAS = "whatsapp_contas_conhecidas";
 
 async function lerConfig(chave: string): Promise<string | null> {
   try {
@@ -311,6 +313,7 @@ export async function statusIntegracao(): Promise<StatusIntegracao> {
     numero: !!numeroEmUso,
   };
   const pendencias: string[] = [];
+  let escopos: string[] = [];
   let infoToken: StatusIntegracao["token"] = null;
   const contas: ContaMeta[] = [];
 
@@ -334,9 +337,12 @@ export async function statusIntegracao(): Promise<StatusIntegracao> {
       : { valido: false, expiraEm: null, erro: dbg.erro };
 
     const idsContas = new Set<string>();
+    escopos = (d?.granular_scopes ?? []).map((g) => g.scope);
     for (const g of d?.granular_scopes ?? []) {
       if (g.scope.startsWith("whatsapp_business_")) for (const id of g.target_ids ?? []) if (/^\d{1,32}$/.test(id)) idsContas.add(id);
     }
+    // Token de usuário do sistema pode vir sem a lista de contas: tenta as contas já conhecidas.
+    for (const id of ((await lerConfig(CHAVE_CONTAS)) ?? "").split(",")) if (/^\d{1,32}$/.test(id)) idsContas.add(id);
     const appId = variavel("WHATSAPP_APP_ID")?.trim();
 
     for (const id of [...idsContas].slice(0, 10)) {
@@ -370,6 +376,15 @@ export async function statusIntegracao(): Promise<StatusIntegracao> {
           : [],
         erro: nums.ok ? undefined : nums.erro,
       });
+    }
+
+    // Fica só com as contas que este token consegue ler; guarda as boas para a próxima vez.
+    for (let i = contas.length - 1; i >= 0; i--) if (contas[i]!.erro && !contas[i]!.numeros.length && !contas[i]!.nome) contas.splice(i, 1);
+    const conhecidas = new Set(((await lerConfig(CHAVE_CONTAS)) ?? "").split(",").filter((x) => /^\d{1,32}$/.test(x)));
+    for (const c of contas) conhecidas.add(c.id);
+    if (conhecidas.size) await gravarConfig(CHAVE_CONTAS, [...conhecidas].join(",")).catch(() => {});
+    if (!escopos.some((e) => e.startsWith("whatsapp_business_"))) {
+      pendencias.push("O token não tem as permissões do WhatsApp. Gere de novo marcando whatsapp_business_messaging e whatsapp_business_management.");
     }
 
     if (!infoToken.valido) pendencias.push("O token não é válido (vencido ou copiado errado). Gere outro na Meta e troque o WHATSAPP_TOKEN.");
@@ -409,7 +424,7 @@ export async function statusIntegracao(): Promise<StatusIntegracao> {
   // Resumo sem segredos, para conferir a integração direto no banco.
   await gravarConfig(
     CHAVE_DIAGNOSTICO,
-    JSON.stringify({ em: new Date().toISOString(), numeroEmUso, token: infoToken, contas, pendencias }),
+    JSON.stringify({ em: new Date().toISOString(), numeroEmUso, token: infoToken, escopos, contas, pendencias }),
   ).catch(() => {});
   return resultado;
 }
