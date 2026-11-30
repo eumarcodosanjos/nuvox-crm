@@ -34,9 +34,10 @@ export class ErroWhatsapp extends Error {
 
 /** A Meta chama GET ?hub.mode=subscribe&hub.verify_token=…&hub.challenge=… ao cadastrar o webhook. */
 export function verificarWebhook(url: URL): Response {
-  const esperado = variavel("WHATSAPP_VERIFY_TOKEN");
+  // trim(): ao colar o valor na Cloudflare ou na Meta é comum vir espaço ou quebra de linha junto.
+  const esperado = variavel("WHATSAPP_VERIFY_TOKEN")?.trim();
   const modo = url.searchParams.get("hub.mode");
-  const token = url.searchParams.get("hub.verify_token");
+  const token = url.searchParams.get("hub.verify_token")?.trim() ?? null;
   const desafio = url.searchParams.get("hub.challenge") ?? "";
   if (!esperado) return new Response("WhatsApp ainda não configurado.", { status: 503 });
   if (modo === "subscribe" && token != null && iguais(token, esperado) && /^[\w-]{1,128}$/.test(desafio)) {
