@@ -95,7 +95,7 @@ type MensagemMeta = {
   document?: { id?: string; caption?: string; filename?: string };
   sticker?: { id?: string };
   button?: { text?: string };
-  interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } };
+  interactive?: { button_reply?: { id?: string; title?: string }; list_reply?: { id?: string; title?: string } };
   reaction?: { emoji?: string };
   location?: { name?: string; address?: string };
 };
@@ -178,13 +178,18 @@ export async function receberWebhook(req: Request): Promise<Response> {
           : m.type === "document" ? m.document?.id
           : m.type === "sticker" ? m.sticker?.id
           : undefined;
-        await consultar(
+        const nova = await consultar<{ id: number }>(
           `INSERT INTO mensagens_whatsapp (wamid, lead_id, telefone, direcao, tipo, texto, status, criado_em, midia_id)
            VALUES (?, ?, ?, 'entrada', ?, ?, 'recebida', ?, ?)
-           ON CONFLICT (wamid) DO NOTHING`,
+           ON CONFLICT (wamid) DO NOTHING
+           RETURNING id`,
           [m.id, leadId, m.from, (m.type ?? "desconhecido").slice(0, 30), textoDe(m), isoDe(m.timestamp), midia && /^\d{1,32}$/.test(midia) ? midia : null],
         );
         recebidas++;
+        // Só reage a mensagens novas (a Meta pode reenviar o mesmo aviso).
+        if (nova.length) {
+          await atendimentoAutomatico(m, leadId).catch((e) => console.error("[whatsapp] atendimento automático", e));
+        }
       }
 
       for (const s of v.statuses ?? []) {
@@ -304,6 +309,7 @@ export interface StatusIntegracao {
   pendencias: string[];
   avisos: { criadoEm: string; resultado: string; detalhe: string | null }[];
   mensagens: number;
+  menuAtivo: boolean;
 }
 
 /**
@@ -427,6 +433,7 @@ export async function statusIntegracao(): Promise<StatusIntegracao> {
     pendencias,
     avisos: avisos.map((a) => ({ criadoEm: a.criado_em, resultado: a.resultado, detalhe: a.detalhe })),
     mensagens: Number(total?.n ?? 0),
+    menuAtivo: await menuAtivo(),
   };
   // Resumo sem segredos, para conferir a integração direto no banco.
   await gravarConfig(
@@ -542,10 +549,13 @@ export async function listarConversas(): Promise<ConversaWhatsapp[]> {
     lead_id: number | null;
     lead_nome: string | null;
     organizacao: string | null;
+    produto: string | null;
+    produto_cor: string | null;
   }>(
     `SELECT t.telefone, t.ultima_em, t.ultima_entrada, t.nao_lidas,
             u.texto AS ultimo_texto, u.tipo AS ultimo_tipo, u.direcao AS ultima_direcao,
-            l.id AS lead_id, l.nome AS lead_nome, l.organizacao
+            l.id AS lead_id, l.nome AS lead_nome, l.organizacao,
+            pr.nome AS produto, pr.cor AS produto_cor
        FROM (SELECT telefone,
                     max(criado_em) AS ultima_em,
                     max(CASE WHEN direcao = 'entrada' THEN criado_em END) AS ultima_entrada,
@@ -556,6 +566,9 @@ export async function listarConversas(): Promise<ConversaWhatsapp[]> {
        JOIN mensagens_whatsapp u ON u.id = (
             SELECT id FROM mensagens_whatsapp WHERE telefone = t.telefone ORDER BY criado_em DESC, id DESC LIMIT 1)
        LEFT JOIN leads l ON l.id = t.lead_id
+       LEFT JOIN negocios n ON n.id = (
+            SELECT id FROM negocios WHERE lead_id = l.id ORDER BY created_at DESC, id DESC LIMIT 1)
+       LEFT JOIN produtos pr ON pr.id = n.produto_id
       ORDER BY t.ultima_em DESC
       LIMIT 300`,
   );
@@ -566,6 +579,8 @@ export async function listarConversas(): Promise<ConversaWhatsapp[]> {
     leadId: c.lead_id,
     leadNome: c.lead_nome,
     organizacao: c.organizacao,
+    produto: c.produto,
+    produtoCor: c.produto_cor,
     ultimaEm: c.ultima_em,
     ultimoTexto: c.ultimo_texto,
     ultimoTipo: c.ultimo_tipo,
@@ -669,6 +684,97 @@ export async function marcarComoLidas(telefone: string): Promise<void> {
     `UPDATE mensagens_whatsapp SET lida_no_crm = 1 WHERE telefone = ? AND direcao = 'entrada' AND lida_no_crm = 0`,
     [telefone],
   );
+}
+
+/* ── Atendimento automático (menu de produtos) ────────────────── */
+
+const CHAVE_MENU = "whatsapp_menu";
+const ID_OUTRO = "assunto:outro";
+
+/** Como cada produto aparece no menu do WhatsApp (título até 24 caracteres, descrição até 72). */
+const MENU_PRODUTO: Record<string, { titulo: string; descricao: string }> = {
+  "Nuvox Federações": { titulo: "Nuvox Sistemas", descricao: "Sistema para federações" },
+  "Nuvox Combat": { titulo: "Nuvox Combat", descricao: "Eventos e competições" },
+  "Nuvox Academia": { titulo: "Nuvox Academia", descricao: "Gestão de academias" },
+  GovEscolar: { titulo: "GovEscolar", descricao: "Gestão escolar para redes de ensino" },
+};
+
+export async function menuAtivo(): Promise<boolean> {
+  return (await lerConfig(CHAVE_MENU)) !== "desligado";
+}
+
+export async function definirMenu(corpo: unknown): Promise<{ ativo: boolean }> {
+  const ativo = (corpo as { ativo?: unknown })?.ativo;
+  if (typeof ativo !== "boolean") throw new ErroWhatsapp("Envie { ativo: true | false }.", 400);
+  await gravarConfig(CHAVE_MENU, ativo ? "ligado" : "desligado");
+  return { ativo };
+}
+
+/**
+ * Logo que a mensagem chega:
+ * - resposta ao menu (lista): coloca o lead no Pipeline com o produto escolhido e confirma;
+ * - lead ainda sem produto e sem menu nas últimas 24 h: manda o menu "sobre qual produto?".
+ */
+async function atendimentoAutomatico(m: MensagemMeta, leadId: number | null) {
+  if (!m.from || !leadId || !(await menuAtivo())) return;
+  const escolha = m.interactive?.list_reply ?? m.interactive?.button_reply;
+
+  if (m.type === "interactive" && escolha?.id) {
+    if (escolha.id === ID_OUTRO) {
+      await responderAuto(m.from, leadId, "Certo! Alguém da equipe Nuvox já vai falar com você por aqui. 🙂");
+      return;
+    }
+    const produtoId = Number(/^produto:(\d+)$/.exec(escolha.id)?.[1]);
+    const [produto] = produtoId ? await consultar<{ id: number; nome: string }>(`SELECT id, nome FROM produtos WHERE id = ?`, [produtoId]) : [];
+    if (!produto) return;
+    const [negocio] = await consultar<{ id: number; etapa: string; produto_id: number }>(
+      `SELECT id, etapa, produto_id FROM negocios WHERE lead_id = ? ORDER BY created_at DESC, id DESC LIMIT 1`,
+      [leadId],
+    );
+    if (!negocio) {
+      await consultar(`INSERT INTO negocios (lead_id, produto_id, etapa) VALUES (?, ?, 'novo')`, [leadId, produto.id]);
+    } else if (negocio.etapa === "novo" && negocio.produto_id !== produto.id) {
+      await consultar(`UPDATE negocios SET produto_id = ? WHERE id = ?`, [produto.id, negocio.id]);
+    }
+    const nome = MENU_PRODUTO[produto.nome]?.titulo ?? produto.nome;
+    await responderAuto(m.from, leadId, `Perfeito! Um especialista em ${nome} já vai falar com você por aqui. 🙂`);
+    return;
+  }
+
+  // Já tem produto (está no Pipeline) ou já recebeu o menu há pouco: deixa a conversa com você.
+  const [temNegocio] = await consultar(`SELECT 1 FROM negocios WHERE lead_id = ? LIMIT 1`, [leadId]);
+  if (temNegocio) return;
+  const [menuRecente] = await consultar(
+    `SELECT 1 FROM mensagens_whatsapp WHERE telefone = ? AND direcao = 'saida' AND tipo = 'menu' AND criado_em > ? LIMIT 1`,
+    [m.from, new Date(Date.now() - JANELA_MS).toISOString()],
+  );
+  if (menuRecente) return;
+
+  const produtos = await consultar<{ id: number; nome: string }>(`SELECT id, nome FROM produtos ORDER BY id`);
+  const linhas = [
+    ...produtos.map((p) => ({
+      id: `produto:${p.id}`,
+      title: (MENU_PRODUTO[p.nome]?.titulo ?? p.nome).slice(0, 24),
+      description: (MENU_PRODUTO[p.nome]?.descricao ?? "").slice(0, 72),
+    })),
+    { id: ID_OUTRO, title: "Outro assunto", description: "Falar com a equipe" },
+  ].slice(0, 10);
+  const texto = "Olá! 👋 Aqui é a Nuvox. Para te atender melhor, sobre qual produto você quer conversar?";
+  const wamid = await enviarParaMeta(m.from, {
+    type: "interactive",
+    interactive: {
+      type: "list",
+      body: { text: texto },
+      footer: { text: "Toque em Ver opções e escolha" },
+      action: { button: "Ver opções", sections: [{ title: "Produtos", rows: linhas }] },
+    },
+  });
+  await salvarEnviada(wamid, leadId, m.from, "menu", `${texto}\n\n${linhas.map((l) => `• ${l.title}`).join("\n")}`);
+}
+
+async function responderAuto(telefone: string, leadId: number, texto: string) {
+  const wamid = await enviarParaMeta(telefone, { type: "text", text: { body: texto, preview_url: false } });
+  await salvarEnviada(wamid, leadId, telefone, "text", texto);
 }
 
 /* ── Envio ─────────────────────────────────────────────────────── */

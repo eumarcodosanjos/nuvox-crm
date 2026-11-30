@@ -54,7 +54,7 @@ const ROTULO_TIPO: Record<string, string> = {
 
 /** Texto da mensagem; mídia (ainda não baixada) aparece como "[Imagem] legenda". */
 const conteudo = (tipo: string, texto: string | null) =>
-  tipo === "text" || tipo === "button" || tipo === "interactive" || tipo === "template"
+  tipo === "text" || tipo === "button" || tipo === "interactive" || tipo === "template" || tipo === "menu"
     ? (texto ?? "")
     : `[${ROTULO_TIPO[tipo] ?? "Mensagem"}]${texto ? ` ${texto}` : ""}`;
 
@@ -173,7 +173,12 @@ function ItemConversa({ conversa: c, ativa }: { conversa: ConversaWhatsapp; ativ
             {quandoCurto(c.ultimaEm)}
           </span>
         </span>
-        {c.organizacao && <span className="block truncate text-xs text-apoio">{c.organizacao}</span>}
+        {(c.produto || c.organizacao) && (
+          <span className="flex items-center gap-1.5 truncate text-xs text-apoio">
+            {c.produto && <span aria-hidden className="size-2 shrink-0" style={{ background: c.produtoCor ?? undefined }} />}
+            <span className="truncate">{[c.produto, c.organizacao].filter(Boolean).join(" · ")}</span>
+          </span>
+        )}
         <span className="mt-0.5 flex items-center gap-2">
           <span className={cn("truncate text-[13px]", c.naoLidas > 0 ? "text-tatame" : "text-apoio")}>
             {c.ultimaDirecao === "saida" ? "Você: " : ""}
@@ -242,8 +247,14 @@ function Conversa({
         </button>
         <div className="min-w-0 flex-1 py-2 lg:pl-4">
           <p className="truncate text-sm font-semibold text-tatame">{nome}</p>
-          <p className="num truncate text-xs text-apoio">
-            {[organizacao, conversa?.telefoneFormatado ?? telefoneFormatado].filter(Boolean).join(" · ")}
+          <p className="num flex items-center gap-1.5 truncate text-xs text-apoio">
+            {conversa?.produto && (
+              <span className="flex shrink-0 items-center gap-1 font-semibold text-tatame">
+                <span aria-hidden className="size-2" style={{ background: conversa.produtoCor ?? undefined }} />
+                {conversa.produto} ·
+              </span>
+            )}
+            <span className="truncate">{[organizacao, conversa?.telefoneFormatado ?? telefoneFormatado].filter(Boolean).join(" · ")}</span>
           </p>
         </div>
         {leadId != null && (

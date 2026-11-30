@@ -33,6 +33,7 @@
  *   POST   /api/whatsapp/conversas/:telefone/mensagens { texto } (só na janela de 24 h)
  *   POST   /api/whatsapp/conversas/:telefone/midia     multipart: arquivo + legenda (só na janela de 24 h)
  *   GET    /api/whatsapp/modelos                       modelos aprovados que o CRM sabe enviar
+ *   POST   /api/whatsapp/menu                          { ativo } liga/desliga o menu automático de produtos
  *   POST   /api/whatsapp/conversas/:telefone/modelo    { nome, idioma, variaveis[], leadId? } inicia conversa
  */
 import { ErroBanco } from "./db.js";
@@ -95,6 +96,9 @@ export async function tratar(req: Request): Promise<Response> {
       return await whatsapp.abrirMidia(midia[1]!, id);
     }
     if (rota === "whatsapp/modelos" && req.method === "GET") return json(await whatsapp.listarModelos());
+    if (rota === "whatsapp/menu" && req.method === "POST") {
+      return json(await whatsapp.definirMenu(await req.json().catch(() => null)));
+    }
     const conversa = /^whatsapp\/conversas\/(\d{8,15})(?:\/(lidas|mensagens|midia|modelo))?$/.exec(rota);
     if (conversa) {
       const [, telefone, acao] = conversa;

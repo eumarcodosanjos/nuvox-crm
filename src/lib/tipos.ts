@@ -199,6 +199,9 @@ export interface ConversaWhatsapp {
   leadId: number | null;
   leadNome: string | null;
   organizacao: string | null;
+  /** Produto do negócio mais recente do lead (escolhido no menu ou no CRM). */
+  produto: string | null;
+  produtoCor: string | null;
   ultimaEm: string;
   ultimoTexto: string | null;
   ultimoTipo: string;

@@ -88,6 +88,29 @@ export function PainelIntegracao({ aberto }: { aberto: boolean }) {
               </p>
             )}
 
+            <div className="flex flex-wrap items-center justify-between gap-3 border border-borda px-3 py-2.5">
+              <span className="min-w-0">
+                <span className="block font-semibold text-tatame">Menu automático de produtos</span>
+                <span className="block text-xs text-apoio">
+                  Quem escreve pela primeira vez escolhe o assunto (Nuvox Sistemas, Combat, Academia, GovEscolar ou outro) e já
+                  entra no Pipeline com o produto.
+                </span>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={data.menuAtivo}
+                disabled={acao.isPending}
+                onClick={() => acao.mutate({ caminho: "whatsapp/menu", corpo: { ativo: !data.menuAtivo } })}
+                className={cn(
+                  "flex min-h-11 shrink-0 items-center gap-2 border px-3 text-[11px] font-semibold uppercase tracking-rotulo disabled:opacity-40",
+                  data.menuAtivo ? "border-limao bg-limao text-podio" : "border-borda text-apoio hover:border-tatame",
+                )}
+              >
+                {data.menuAtivo ? "Ligado" : "Desligado"}
+              </button>
+            </div>
+
             <div>
               <p className="rotulo mb-2">Configuração na Cloudflare</p>
               <ul className="grid gap-1.5 sm:grid-cols-2">
