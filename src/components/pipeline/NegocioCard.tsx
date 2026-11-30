@@ -8,6 +8,8 @@ import { cn } from "@/lib/utils";
 import { COR_COLUNA, ehColuna } from "./etapas";
 import { MoverParaMenu } from "./MoverParaMenu";
 import { BotaoWhatsapp } from "@/components/whatsapp/BotaoWhatsapp";
+import { TemperaturaTag } from "@/components/leads/temperatura";
+import { useDirecionar } from "@/hooks/useFluxo";
 
 /**
  * Conteúdo visual do card (usado no quadro e na "sombra" que acompanha o arraste).
@@ -35,7 +37,10 @@ export const CardConteudo = forwardRef<
     >
       {/* Faixa com a cor do produto */}
       <span aria-hidden className="absolute -left-px -top-px bottom-[-1px] w-1" style={{ background: negocio.produtoCor }} />
-      <p className="rotulo truncate pr-9 !text-[10px]">{negocio.produto}</p>
+      <p className="flex items-center gap-2 pr-9">
+        <span className="rotulo truncate !text-[10px]">{negocio.produto}</span>
+        <TemperaturaTag temperatura={negocio.temperatura} />
+      </p>
       <p className="mt-1 line-clamp-2 pr-8 text-[15px] font-semibold leading-snug text-tatame">{negocio.leadNome}</p>
       {negocio.organizacao && (
         <p className="mt-0.5 truncate text-[13px] text-apoio" title={negocio.organizacao}>
@@ -78,6 +83,7 @@ export function NegocioCard({
     id: negocio.id,
     data: { negocio },
   });
+  const direcionar = useDirecionar(negocio.leadId);
 
   return (
     <li className="relative">
@@ -111,7 +117,15 @@ export function NegocioCard({
         </a>
       </div>
       <div className="absolute right-0 top-0">
-        <MoverParaMenu etapaAtual={negocio.etapa} nome={negocio.leadNome} aoMover={aoMover} aoEditar={aoEditar} />
+        <MoverParaMenu
+          etapaAtual={negocio.etapa}
+          nome={negocio.leadNome}
+          aoMover={aoMover}
+          aoEditar={aoEditar}
+          produto={negocio.produto}
+          temperatura={negocio.temperatura}
+          aoTemperatura={(temperatura) => direcionar.mutate({ temperatura })}
+        />
       </div>
     </li>
   );

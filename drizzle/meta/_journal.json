@@ -64,6 +64,13 @@
       "when": 1796063017018,
       "tag": "0008_configuracoes",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796068011408,
+      "tag": "0009_fluxo_comercial",
+      "breakpoints": true
     }
   ]
 }

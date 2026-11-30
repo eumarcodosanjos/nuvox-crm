@@ -4,6 +4,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import {
   FileText,
   LayoutDashboard,
+  Megaphone,
   Menu,
   MessageSquare,
   SquareCheck,
@@ -27,6 +28,7 @@ export const ITENS_MENU: { rota: string; rotulo: string; icone: LucideIcon }[] =
   { rota: "/leads", rotulo: "Leads", icone: UserRound },
   { rota: "/propostas", rotulo: "Propostas", icone: FileText },
   { rota: "/conversas", rotulo: "Conversas", icone: MessageSquare },
+  { rota: "/campanhas", rotulo: "Campanhas", icone: Megaphone },
   { rota: "/tarefas", rotulo: "Tarefas", icone: SquareCheck },
   { rota: "/clientes", rotulo: "Clientes", icone: Users },
   { rota: "/relatorios", rotulo: "Relatórios", icone: TrendingUp },

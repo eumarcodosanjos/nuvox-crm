@@ -81,6 +81,8 @@ export const leads = sqliteTable(
     rede_ensino: text("rede_ensino", { enum: REDES_ENSINO }),
     qtd_escolas: integer("qtd_escolas"),
     qtd_alunos: integer("qtd_alunos"),
+    /** quente | morno | frio (validado no servidor; coluna adicionada depois, sem CHECK). */
+    temperatura: text("temperatura"),
     created_at: text("created_at").notNull().default(agora),
   },
   (t) => [
@@ -258,4 +260,58 @@ export const configuracoes = sqliteTable("configuracoes", {
   chave: text("chave").primaryKey().notNull(),
   valor: text("valor").notNull(),
   atualizado_em: text("atualizado_em").notNull().default(agora),
+});
+
+/* ── Fluxo comercial ─────────────────────────────────────────────── */
+
+/** Textos prontos para responder no WhatsApp; produto_id nulo = serve para todos. */
+export const respostasRapidas = sqliteTable("respostas_rapidas", {
+  id: id(),
+  titulo: text("titulo").notNull(),
+  texto: text("texto").notNull(),
+  produto_id: integer("produto_id").references(() => produtos.id, { onDelete: "set null" }),
+  criado_em: text("criado_em").notNull().default(agora),
+});
+
+/** Disparo em lote com um modelo aprovado da Meta. */
+export const campanhas = sqliteTable("campanhas", {
+  id: id(),
+  nome: text("nome").notNull(),
+  modelo_nome: text("modelo_nome").notNull(),
+  modelo_idioma: text("modelo_idioma").notNull(),
+  /** Corpo do modelo, com {{1}}, {{2}}… */
+  corpo: text("corpo").notNull(),
+  /** JSON: de onde vem cada variável (nome, primeiro_nome, organizacao, municipio, produto, fixo:texto). */
+  variaveis: text("variaveis").notNull().default("[]"),
+  /** Segundo contato: campanha de origem (para quem não respondeu). */
+  origem_id: integer("origem_id"),
+  criada_em: text("criada_em").notNull().default(agora),
+});
+
+export const STATUS_ENVIO = ["pendente", "enviado", "falhou"] as const;
+
+/** Um destinatário da campanha. Entregue/lida/respondeu vêm das mensagens do WhatsApp. */
+export const campanhaEnvios = sqliteTable(
+  "campanha_envios",
+  {
+    id: id(),
+    campanha_id: integer("campanha_id").notNull().references(() => campanhas.id, { onDelete: "cascade" }),
+    lead_id: integer("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    telefone: text("telefone").notNull(),
+    nome: text("nome").notNull(),
+    wamid: text("wamid"),
+    status: text("status", { enum: STATUS_ENVIO }).notNull().default("pendente"),
+    erro: text("erro"),
+    enviado_em: text("enviado_em"),
+  },
+  (t) => [
+    index("campanha_envios_campanha_idx").on(t.campanha_id, t.status),
+    check("campanha_envios_status_check", sql`${t.status} IN (${lista(STATUS_ENVIO)})`),
+  ],
+);
+
+/** Aparelhos que recebem aviso de mensagem nova (Web Push). */
+export const pushInscricoes = sqliteTable("push_inscricoes", {
+  endpoint: text("endpoint").primaryKey().notNull(),
+  criado_em: text("criado_em").notNull().default(agora),
 });

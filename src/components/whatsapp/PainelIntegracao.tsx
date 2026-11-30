@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Check, RefreshCw, X } from "lucide-react";
 import { Erro, SkeletonLinhas } from "@/components/dashboard/Estados";
+import { AvisosCelular } from "./AvisosCelular";
 import { Icone } from "@/components/marca/Icone";
 import { useAcaoWhatsapp, useStatusWhatsapp, type ContaMeta, type NumeroMeta } from "@/hooks/useWhatsapp";
 import { horario } from "@/lib/formato";
@@ -110,6 +111,8 @@ export function PainelIntegracao({ aberto }: { aberto: boolean }) {
                 {data.menuAtivo ? "Ligado" : "Desligado"}
               </button>
             </div>
+
+            <AvisosCelular />
 
             <div>
               <p className="rotulo mb-2">Configuração na Cloudflare</p>

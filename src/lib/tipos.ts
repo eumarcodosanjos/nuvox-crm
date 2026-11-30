@@ -100,6 +100,7 @@ export type LeadEdicao = Omit<NovoLead, "negocio"> & {
 export interface LeadDetalhe extends Omit<LeadEdicao, "negocio"> {
   id: number;
   criadoEm: string;
+  temperatura: Temperatura | null;
   /** Telefone da conversa do WhatsApp com a Nuvox (formato da Meta), se já houve mensagem. */
   conversaWhatsapp: string | null;
   negocio: (LeadEdicao["negocio"] & { id: number }) | null;
@@ -120,6 +121,7 @@ export interface NegocioPipeline {
   leadId: number;
   /** Telefone do lead, como cadastrado. */
   telefone: string | null;
+  temperatura: Temperatura | null;
   /** Telefone da conversa do WhatsApp com a Nuvox (formato da Meta), se já houve mensagem. */
   conversaWhatsapp: string | null;
   etapa: Etapa;
@@ -191,6 +193,8 @@ export interface MensagemWhatsapp {
   status: StatusWhatsapp;
   erro: string | null;
   criadoEm: string;
+  /** Só na resposta do envio de modelo: número em que a Meta entregou (pode vir sem o 9º dígito). */
+  telefone?: string;
 }
 
 /** Uma linha da lista de conversas (uma por telefone). */
@@ -223,4 +227,61 @@ export interface ModeloWhatsapp {
   corpo: string;
   /** Quantos campos {{1}}, {{2}}… o corpo tem. */
   variaveis: number;
+}
+
+/* ── Fluxo comercial ────────────────────────────────────────────── */
+
+export type Temperatura = "quente" | "morno" | "frio";
+
+export interface RespostaRapida {
+  id: number;
+  titulo: string;
+  texto: string;
+  /** null = serve para todos os produtos. */
+  produtoId: number | null;
+}
+
+/** De onde vem cada {{n}} do modelo numa campanha. */
+export type FonteVariavel = "primeiro_nome" | "nome" | "organizacao" | "municipio" | "produto" | `fixo:${string}`;
+
+export interface ResumoCampanha {
+  total: number;
+  pendentes: number;
+  falhas: number;
+  enviados: number;
+  entregues: number;
+  lidos: number;
+  responderam: number;
+  /** Leads da campanha que já estão em Proposta, Negociação ou Fechado. */
+  avancaram: number;
+  fechados: number;
+}
+
+export interface Campanha extends ResumoCampanha {
+  id: number;
+  nome: string;
+  modelo: string;
+  criadaEm: string;
+  origemId: number | null;
+}
+
+export interface EnvioCampanha {
+  id: number;
+  leadId: number | null;
+  nome: string;
+  telefone: string;
+  status: "pendente" | "enviado" | "falhou";
+  erro: string | null;
+  enviadoEm: string | null;
+  entregue: boolean;
+  lida: boolean;
+  respondeu: boolean;
+  etapa: string | null;
+  produto: string | null;
+  produtoCor: string | null;
+}
+
+export interface CampanhaDetalhe extends Campanha {
+  corpo: string;
+  envios: EnvioCampanha[];
 }

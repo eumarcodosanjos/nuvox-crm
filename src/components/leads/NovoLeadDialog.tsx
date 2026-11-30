@@ -4,11 +4,13 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Erro, SkeletonLinhas } from "@/components/dashboard/Estados";
 import { BotaoWhatsapp } from "@/components/whatsapp/BotaoWhatsapp";
 import { useAtualizarLead, useCriarLead, useLead } from "@/hooks/useLeads";
+import { useExcluirLead } from "@/hooks/useFluxo";
 import { useProdutos } from "@/hooks/useProdutos";
 import { ErroApi } from "@/lib/api";
 import { lerMoeda, moeda } from "@/lib/formato";
 import { valorNegocio } from "@/lib/negocio";
 import { CARGOS_OPCOES, NOME_GOVESCOLAR, ORIGENS_OPCOES, REDES_OPCOES, TIPOS, UFS } from "@/lib/opcoes";
+import { cn } from "@/lib/utils";
 import type { Cargo, Etapa, LeadDetalhe, LeadEdicao, Origem, RedeEnsino, TipoLead } from "@/lib/tipos";
 import { AreaTexto, Entrada, Opcoes, Selecao } from "./Campos";
 
@@ -96,6 +98,7 @@ export function NovoLeadDialog({
   aoCriar,
   produtoInicial,
   leadId = null,
+  aoExcluir,
 }: {
   aberto: boolean;
   aoMudar: (aberto: boolean) => void;
@@ -103,8 +106,12 @@ export function NovoLeadDialog({
   aoCriar: (nome: string) => void;
   produtoInicial?: number | null;
   leadId?: number | null;
+  /** Chamado com o nome depois de excluir o lead (só na edição). */
+  aoExcluir?: (nome: string) => void;
 }) {
   const edicao = leadId != null;
+  const excluir = useExcluirLead();
+  const [confirmarExclusao, setConfirmarExclusao] = useState(false);
   const { data: produtos } = useProdutos();
   const criar = useCriarLead();
   const atualizar = useAtualizarLead();
@@ -124,6 +131,8 @@ export function NovoLeadDialog({
     setErros({});
     criar.reset();
     atualizar.reset();
+    excluir.reset();
+    setConfirmarExclusao(false);
     if (!edicao) setF({ ...vazio, produtoId: produtoInicial ?? null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aberto, leadId]);
@@ -422,7 +431,35 @@ export function NovoLeadDialog({
             </p>
           )}
 
+          {excluir.isError && (
+            <p role="alert" className="border-l-2 border-alerta pl-3 text-sm text-alerta">
+              {excluir.error.message}
+            </p>
+          )}
+
           <div className="flex flex-col-reverse gap-3 border-t border-borda pt-6 sm:flex-row sm:justify-end">
+            {edicao && carregado && (
+              <button
+                type="button"
+                disabled={excluir.isPending}
+                onClick={() => {
+                  if (!confirmarExclusao) return setConfirmarExclusao(true);
+                  excluir.mutate(carregado.id, {
+                    onSuccess: () => {
+                      aoMudar(false);
+                      aoExcluir?.(carregado.nome);
+                    },
+                  });
+                }}
+                onBlur={() => setConfirmarExclusao(false)}
+                className={cn(
+                  "min-h-11 px-4 text-xs font-semibold uppercase tracking-rotulo sm:mr-auto",
+                  confirmarExclusao ? "bg-alerta text-podio" : "text-alerta hover:underline",
+                )}
+              >
+                {excluir.isPending ? "Excluindo…" : confirmarExclusao ? "Toque de novo para excluir" : "Excluir lead"}
+              </button>
+            )}
             <Button type="button" variant="fantasma" onClick={() => aoMudar(false)}>
               Cancelar
             </Button>

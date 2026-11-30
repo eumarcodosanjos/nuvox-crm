@@ -22,3 +22,18 @@ export const TITULO_COLUNA: Record<EtapaColuna, string> = {
 };
 
 export const ehColuna = (e: Etapa | string): e is EtapaColuna => (COLUNAS as readonly string[]).includes(e);
+
+/**
+ * Nomes das etapas por produto: o GovEscolar vende para prefeituras, então
+ * "Proposta" é a reunião com a secretaria e "Negociação" é a licitação/empenho.
+ * Os demais produtos usam os nomes padrão.
+ */
+const TITULO_POR_PRODUTO: Record<string, Partial<Record<EtapaColuna, string>>> = {
+  GovEscolar: { proposta: "Reunião / Proposta", negociacao: "Licitação / Empenho" },
+};
+
+export function tituloEtapa(etapa: EtapaColuna, produto?: string | null, curto = false): string {
+  const proprio = produto ? TITULO_POR_PRODUTO[produto]?.[etapa] : undefined;
+  if (proprio) return proprio;
+  return curto && etapa === "fechado" ? "Fechado" : TITULO_COLUNA[etapa];
+}

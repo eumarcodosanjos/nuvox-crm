@@ -23,13 +23,13 @@ import { Erro } from "@/components/dashboard/Estados";
 import { KpiCard } from "@/components/dashboard/KpiCard";
 import { MetaDegraus } from "@/components/dashboard/MetaDegraus";
 import { Icone } from "@/components/marca/Icone";
-import { COLUNAS, COR_COLUNA, TITULO_COLUNA, ehColuna, type EtapaColuna } from "@/components/pipeline/etapas";
+import { COLUNAS, COR_COLUNA, TITULO_COLUNA, ehColuna, tituloEtapa, type EtapaColuna } from "@/components/pipeline/etapas";
 import { NovoLeadDialog } from "@/components/leads/NovoLeadDialog";
 import { CardConteudo } from "@/components/pipeline/NegocioCard";
 import { PipelineColuna, ZonaPerdido } from "@/components/pipeline/PipelineColuna";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDashboardKpis } from "@/hooks/useDashboardKpis";
-import { useProdutoSelecionado } from "@/hooks/useProdutos";
+import { useProdutoSelecionado, useProdutos } from "@/hooks/useProdutos";
 import { useMoverNegocio, usePipeline } from "@/hooks/usePipeline";
 import { moeda, moedaCurta, normalizar, percentual, plural } from "@/lib/formato";
 import type { DashboardKpis, Etapa, NegocioPipeline } from "@/lib/tipos";
@@ -128,6 +128,8 @@ export default function Pipeline() {
   );
 
   const [produto] = useProdutoSelecionado();
+  const { data: produtos } = useProdutos();
+  const produtoNome = produtos?.find((p) => p.id === produto)?.nome ?? null;
   const filtrados = useMemo(() => {
     const termo = normalizar(busca.trim());
     return (negocios ?? []).filter(
@@ -254,7 +256,7 @@ export default function Pipeline() {
                     ativa ? "text-tatame" : "text-apoio",
                   )}
                 >
-                  {etapa === "fechado" ? "Fechado" : TITULO_COLUNA[etapa]}
+                  {tituloEtapa(etapa, produtoNome, true)}
                   <span className={cn("num font-normal tracking-normal", ativa ? "text-tatame" : "text-degrau-2")}>
                     {filtrados.filter((n) => n.etapa === etapa).length}
                   </span>
@@ -270,6 +272,7 @@ export default function Pipeline() {
                 <PipelineColuna
                   key={etapa}
                   etapa={etapa}
+                  produtoNome={produtoNome}
                   negocios={filtrados.filter((n) => n.etapa === etapa)}
                   filtrando={!!busca.trim()}
                   ativa={aba === etapa}

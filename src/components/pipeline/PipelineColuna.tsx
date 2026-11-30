@@ -3,7 +3,7 @@ import { useDroppable } from "@dnd-kit/core";
 import { moeda, plural } from "@/lib/formato";
 import type { Etapa, NegocioPipeline } from "@/lib/tipos";
 import { cn } from "@/lib/utils";
-import { COR_COLUNA, TITULO_COLUNA, type EtapaColuna } from "./etapas";
+import { COR_COLUNA, tituloEtapa, type EtapaColuna } from "./etapas";
 import { NegocioCard } from "./NegocioCard";
 
 /** Quantos cards cada coluna mostra de cada vez (colunas com centenas de leads ficam leves). */
@@ -16,8 +16,11 @@ export function PipelineColuna({
   ativa,
   aoMover,
   aoEditar,
+  produtoNome,
 }: {
   etapa: EtapaColuna;
+  /** Produto filtrado: alguns produtos têm nomes próprios para as etapas. */
+  produtoNome?: string | null;
   negocios: NegocioPipeline[];
   filtrando: boolean;
   /** No celular só a coluna da aba escolhida aparece; do tablet para cima, todas. */
@@ -48,7 +51,7 @@ export function PipelineColuna({
       <p className="num mb-3 text-xs text-apoio sm:hidden">Total na etapa · {moeda(total)}</p>
       <header className="mb-3 hidden px-1 sm:block">
         <h2 id={idTitulo} className="text-xs font-semibold uppercase tracking-rotulo text-tatame">
-          {TITULO_COLUNA[etapa]}
+          {tituloEtapa(etapa, produtoNome)}
         </h2>
         <p className="num mt-1 text-xs text-apoio">
           {plural(negocios.length, "negócio", "negócios")} · {moeda(total)}

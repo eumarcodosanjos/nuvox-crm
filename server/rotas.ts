@@ -17,6 +17,16 @@
  *   PATCH  /api/leads/:id              salva lead + negócio (mesmo corpo do POST; etapa pode ser "perdido")
  *   GET    /api/pipeline               negócios abertos + fechados no mês
  *   PATCH  /api/negocios/:id           { etapa }
+ *   DELETE /api/leads/:id              exclui lead, negócios, tarefas e conversas (não se for cliente com licença)
+ *   PATCH  /api/leads/:id/direcionar   { produtoId?, etapa?, temperatura? }
+ *   POST   /api/leads/:id/juntar       { removerId } junta o duplicado neste lead
+ *   GET    /api/leads/:id/tarefas      próximas tarefas abertas
+ *   GET    /api/leads/duplicados       grupos com mesmo telefone ou nome
+ *   POST   /api/tarefas                { leadId, titulo, dataHora, canal? }
+ *   GET|POST /api/respostas, PATCH|DELETE /api/respostas/:id   respostas rápidas
+ *   GET|POST /api/campanhas, GET /api/campanhas/:id, POST /api/campanhas/:id/enviar (lote de 10),
+ *   POST /api/campanhas/:id/reenviar-falhas
+ *   GET /api/push/chave, POST /api/push/inscrever|cancelar { endpoint }   aviso no celular
  *   PATCH  /api/tarefas/:id            { concluida: boolean }
  *
  *   WhatsApp (veja server/whatsapp.ts):
@@ -42,6 +52,9 @@ import * as dash from "./dashboard.js";
 import { periodoValido } from "./periodo.js";
 import * as leads from "./leads.js";
 import * as pipeline from "./pipeline.js";
+import * as fluxo from "./fluxo.js";
+import * as campanhas from "./campanhas.js";
+import * as push from "./push.js";
 import * as whatsapp from "./whatsapp.js";
 
 const json = (dados: unknown, status = 200) =>
@@ -141,9 +154,43 @@ export async function tratar(req: Request): Promise<Response> {
       }
     }
 
+    if (rota === "leads/duplicados" && req.method === "GET") return json(await fluxo.duplicados());
+    const acaoLead = /^leads\/(\d+)\/(direcionar|juntar|tarefas)$/.exec(rota);
+    if (acaoLead) {
+      const id = Number(acaoLead[1]);
+      if (acaoLead[2] === "direcionar" && req.method === "PATCH") return json(await fluxo.direcionar(id, await req.json().catch(() => null)));
+      if (acaoLead[2] === "juntar" && req.method === "POST") return json(await fluxo.juntarLeads(id, await req.json().catch(() => null)));
+      if (acaoLead[2] === "tarefas" && req.method === "GET") return json(await fluxo.tarefasDoLead(id));
+    }
+    if (rota === "push/chave" && req.method === "GET") return json(await push.chavePublica());
+    if (rota === "push/inscrever" && req.method === "POST") return json(await push.inscrever(await req.json().catch(() => null)));
+    if (rota === "push/cancelar" && req.method === "POST") return json(await push.cancelar(await req.json().catch(() => null)));
+    if (rota === "campanhas") {
+      if (req.method === "GET") return json(await campanhas.listarCampanhas());
+      if (req.method === "POST") return json(await campanhas.criarCampanha(await req.json().catch(() => null)), 201);
+    }
+    const camp = /^campanhas\/(\d+)(?:\/(enviar|reenviar-falhas))?$/.exec(rota);
+    if (camp) {
+      const id = Number(camp[1]);
+      if (!camp[2] && req.method === "GET") return json(await campanhas.detalheCampanha(id));
+      if (camp[2] === "enviar" && req.method === "POST") return json(await campanhas.enviarLote(id));
+      if (camp[2] === "reenviar-falhas" && req.method === "POST") return json(await campanhas.reenviarFalhas(id));
+    }
+    if (rota === "tarefas" && req.method === "POST") return json(await fluxo.criarTarefa(await req.json().catch(() => null)), 201);
+    if (rota === "respostas") {
+      if (req.method === "GET") return json(await fluxo.listarRespostas());
+      if (req.method === "POST") return json(await fluxo.criarResposta(await req.json().catch(() => null)), 201);
+    }
+    const resposta = /^respostas\/(\d+)$/.exec(rota);
+    if (resposta) {
+      if (req.method === "PATCH") return json(await fluxo.atualizarResposta(Number(resposta[1]), await req.json().catch(() => null)));
+      if (req.method === "DELETE") return json(await fluxo.excluirResposta(Number(resposta[1])));
+    }
+
     const lead = /^leads\/(\d+)$/.exec(rota);
     if (lead) {
       const id = Number(lead[1]);
+      if (req.method === "DELETE") return json(await fluxo.excluirLead(id));
       if (req.method === "GET") {
         const encontrado = await leads.buscarLead(id);
         return encontrado ? json(encontrado) : erro("Lead não encontrado.", 404);
@@ -179,6 +226,7 @@ export async function tratar(req: Request): Promise<Response> {
   } catch (e) {
     if (e instanceof leads.ErroValidacao) return json({ erro: e.message, campos: e.campos }, 422);
     if (e instanceof whatsapp.ErroWhatsapp) return erro(e.message, e.status);
+    if (e instanceof fluxo.ErroFluxo) return erro(e.message, e.status);
     console.error(`[api] ${req.method} /${rota}`, e);
     const msg = e instanceof ErroBanco ? e.message : "Erro interno. Tente de novo em instantes.";
     return erro(msg, 500);

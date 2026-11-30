@@ -108,6 +108,8 @@ function appInstalavel() {
       globPatterns: ["**/*.{js,css,html,ico,png,svg,webmanifest}"],
       navigateFallback: "/index.html",
       navigateFallbackDenylist: [/^\/api\//, /^\/privacidade/],
+      // Aviso de mensagem nova (Web Push): recebe o "toque" e mostra quem escreveu.
+      importScripts: ["/sw-push.js"],
       cleanupOutdatedCaches: true,
       runtimeCaching: [
         // Dados do CRM: SEMPRE da rede. Nunca mostrar números velhos.

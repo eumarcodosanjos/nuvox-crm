@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowRight, Check, ChevronRight, Plus, Search } from "lucide-react";
+import { ArrowRight, Check, ChevronRight, Copy, Plus, Search } from "lucide-react";
 import { CabecalhoPagina } from "@/components/app/CabecalhoPagina";
 import { FiltroProduto } from "@/components/app/FiltroProduto";
 import { Erro, SkeletonLinhas, Vazio } from "@/components/dashboard/Estados";
 import { EtapaTag } from "@/components/leads/EtapaTag";
 import { NovoLeadDialog } from "@/components/leads/NovoLeadDialog";
+import { DuplicadosDialog } from "@/components/leads/DuplicadosDialog";
 import { Icone } from "@/components/marca/Icone";
 import { Button } from "@/components/ui/button";
 import { useLeads } from "@/hooks/useLeads";
@@ -21,7 +22,8 @@ export default function Leads() {
   const [params, setParams] = useSearchParams();
   const [produto] = useProdutoSelecionado();
   const [busca, setBusca] = useState("");
-  const [criado, setCriado] = useState<{ nome: string; editado: boolean } | null>(null);
+  const [criado, setCriado] = useState<{ nome: string; editado: boolean; excluido?: boolean } | null>(null);
+  const [duplicados, setDuplicados] = useState(false);
 
   // ?novo=1 (botões "+ Novo lead" do Dashboard e do Pipeline) abre o formulário.
   const formularioAberto = params.get("novo") === "1";
@@ -81,6 +83,16 @@ export default function Leads() {
             className="min-h-11 w-full border border-borda bg-superficie pl-9 pr-3 text-sm text-tatame placeholder:text-apoio focus:border-tatame focus:outline-none"
           />
         </label>
+        <button
+          type="button"
+          onClick={() => setDuplicados(true)}
+          aria-label="Leads duplicados"
+          title="Leads duplicados"
+          className="flex min-h-11 min-w-11 items-center justify-center gap-2 border border-borda px-3 text-[11px] font-semibold uppercase tracking-rotulo text-tatame hover:border-tatame"
+        >
+          <Icone icone={Copy} className="size-4" />
+          <span className="hidden sm:inline">Duplicados</span>
+        </button>
       </CabecalhoPagina>
 
       <FiltroProduto className="sm:-mt-2" />
@@ -89,11 +101,11 @@ export default function Leads() {
         <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-l-2 border-limao bg-superficie px-4 py-3 text-sm text-tatame">
           <Icone icone={Check} className="size-4 text-limao" />
           <span>
-            <strong>{criado.nome}</strong> {criado.editado ? "salvo." : "cadastrado e já está no Pipeline."}
+            <strong>{criado.nome}</strong> {criado.excluido ? "excluído." : criado.editado ? "salvo." : "cadastrado e já está no Pipeline."}
           </span>
-          <Link to="/pipeline" className="flex min-h-11 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-rotulo hover:text-limao">
+          {!criado.excluido && <Link to="/pipeline" className="flex min-h-11 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-rotulo hover:text-limao">
             Ver no pipeline <Icone icone={ArrowRight} className="size-4" />
-          </Link>
+          </Link>}
         </p>
       )}
 
@@ -232,7 +244,9 @@ export default function Leads() {
         leadId={editando}
         aoMudar={(aberto) => !aberto && editar(null)}
         aoCriar={(nome) => setCriado({ nome, editado: true })}
+        aoExcluir={(nome) => setCriado({ nome, editado: true, excluido: true })}
       />
+      <DuplicadosDialog aberto={duplicados} aoMudar={setDuplicados} />
     </div>
   );
 }

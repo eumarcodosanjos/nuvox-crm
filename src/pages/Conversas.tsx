@@ -15,6 +15,7 @@ import {
   Trash2,
   TriangleAlert,
   UserRound,
+  Zap,
 } from "lucide-react";
 import { CabecalhoPagina } from "@/components/app/CabecalhoPagina";
 import { FiltroProduto } from "@/components/app/FiltroProduto";
@@ -25,6 +26,9 @@ import { useProdutoSelecionado } from "@/hooks/useProdutos";
 import { Erro, SkeletonLinhas, Vazio } from "@/components/dashboard/Estados";
 import { Icone } from "@/components/marca/Icone";
 import { PainelIntegracao } from "@/components/whatsapp/PainelIntegracao";
+import { BarraDirecionar } from "@/components/whatsapp/BarraDirecionar";
+import { RespostasRapidas } from "@/components/whatsapp/RespostasRapidas";
+import { AvisosCelular } from "@/components/whatsapp/AvisosCelular";
 import { useLead } from "@/hooks/useLeads";
 import {
   useConversas,
@@ -152,8 +156,9 @@ export default function Conversas() {
         </CabecalhoPagina>
       </div>
 
-      <div className={cn(telefone && "max-lg:hidden")}>
+      <div className={cn("flex flex-col gap-3", telefone && "max-lg:hidden")}>
         <PainelIntegracao aberto={statusAberto} />
+        {!statusAberto && <AvisosCelular faixa />}
       </div>
 
       <div className={cn("flex flex-col gap-3", telefone && "max-lg:hidden")}>
@@ -443,6 +448,9 @@ function Conversa({
         )}
       </header>
 
+      {/* Direcionar: produto, etapa, temperatura e retorno, sem sair da conversa */}
+      {leadId != null && <BarraDirecionar leadId={leadId} nome={nome} />}
+
       {/* Mensagens */}
       <div className="flex-1 overflow-y-auto px-3 py-4 sm:px-4" aria-live="polite">
         {isPending ? (
@@ -474,7 +482,7 @@ function Conversa({
 
       {/* Resposta: livre na janela de 24 h; fora dela, só com modelo aprovado */}
       {janelaAberta ? (
-        <Composer telefone={telefone} />
+        <Composer telefone={telefone} produtoId={conversa?.produtoId ?? null} nome={conversa?.leadNome ?? null} />
       ) : (
         <IniciarConversa telefone={telefone} leadId={leadId} nome={nome} jaConversou={!!conversa} />
       )}
@@ -572,7 +580,9 @@ const botaoQuadrado =
   "flex size-11 shrink-0 items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-limao disabled:opacity-40";
 
 /** Campo de resposta: texto, anexo e áudio gravado no próprio CRM. */
-function Composer({ telefone }: { telefone: string }) {
+function Composer({ telefone, produtoId, nome }: { telefone: string; produtoId: number | null; nome: string | null }) {
+  const [respostas, setRespostas] = useState(false);
+  const campoRef = useRef<HTMLTextAreaElement>(null);
   const enviar = useEnviarMensagem(telefone);
   const enviarMidia = useEnviarMidia(telefone);
   const [texto, setTexto] = useState("");
@@ -652,6 +662,7 @@ function Composer({ telefone }: { telefone: string }) {
   const mmss = `${Math.floor(segundos / 60)}:${String(segundos % 60).padStart(2, "0")}`;
 
   return (
+    <>
     <form onSubmit={mandarTexto} className="border-t border-borda p-2 sm:p-3">
       {erro && (
         <p role="alert" className="mb-2 border-l-2 border-alerta px-2 text-xs text-alerta">
@@ -697,9 +708,20 @@ function Composer({ telefone }: { telefone: string }) {
           >
             <Icone icone={Paperclip} className="size-5" />
           </button>
+          <button
+            type="button"
+            onClick={() => setRespostas(true)}
+            disabled={ocupado}
+            aria-label="Respostas rápidas"
+            title="Respostas rápidas"
+            className={cn(botaoQuadrado, "border border-borda text-tatame hover:border-limao hover:text-limao")}
+          >
+            <Icone icone={Zap} className="size-5" />
+          </button>
           <label className="min-w-0 flex-1">
             <span className="sr-only">Mensagem</span>
             <textarea
+              ref={campoRef}
               value={texto}
               onChange={(e) => setTexto(e.target.value)}
               onKeyDown={aoTeclar}
@@ -727,6 +749,18 @@ function Composer({ telefone }: { telefone: string }) {
         </div>
       )}
     </form>
+    {/* Fora do <form>: os eventos do diálogo (portal) sobem pela árvore do React e enviariam a mensagem */}
+    <RespostasRapidas
+      aberto={respostas}
+      aoMudar={setRespostas}
+      produtoId={produtoId}
+      nome={nome}
+      aoEscolher={(t) => {
+        setTexto((atual) => (atual.trim() ? `${atual.trimEnd()}\n${t}` : t));
+        requestAnimationFrame(() => campoRef.current?.focus());
+      }}
+    />
+    </>
   );
 }
 
@@ -742,6 +776,7 @@ function IniciarConversa({
   nome: string;
   jaConversou: boolean;
 }) {
+  const navigate = useNavigate();
   const modelos = useModelos(true);
   const enviar = useEnviarModelo(telefone);
   const [escolhido, setEscolhido] = useState<ModeloWhatsapp | null>(null);
@@ -784,7 +819,15 @@ function IniciarConversa({
           onSubmit={(e) => {
             e.preventDefault();
             if (!escolhido || !completo) return;
-            enviar.mutate({ nome: escolhido.nome, idioma: escolhido.idioma, variaveis: valores, leadId });
+            enviar.mutate(
+              { nome: escolhido.nome, idioma: escolhido.idioma, variaveis: valores, leadId },
+              {
+                // A Meta pode ter entregue em outro formato do número (sem o 9º dígito): abre a conversa nele.
+                onSuccess: (m) => {
+                  if (m.telefone && m.telefone !== telefone) navigate(`/conversas/${m.telefone}${leadId ? `?lead=${leadId}` : ""}`, { replace: true });
+                },
+              },
+            );
           }}
         >
           <label className="flex flex-col gap-1.5">

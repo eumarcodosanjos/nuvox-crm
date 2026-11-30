@@ -16,6 +16,8 @@
 import type { ConversaWhatsapp, MensagemWhatsapp, StatusWhatsapp } from "../src/lib/tipos.js";
 import { variavel } from "./config.js";
 import { consultar } from "./db.js";
+import { moverNegocio } from "./pipeline.js";
+import { avisarNovaMensagem } from "./push.js";
 
 const VERSAO_PADRAO = "v27.0";
 const JANELA_MS = 24 * 60 * 60 * 1000;
@@ -207,6 +209,7 @@ export async function receberWebhook(req: Request): Promise<Response> {
       }
     }
   }
+  if (recebidas) await avisarNovaMensagem();
   if (outroNumero && !recebidas && !statusAtualizados) {
     await registrarAviso("ignorado", `Aviso de outro número (identificação ${outroNumero}), diferente do número configurado no CRM.`);
   } else {
@@ -718,7 +721,9 @@ export async function definirMenu(corpo: unknown): Promise<{ ativo: boolean }> {
  * - lead ainda sem produto e sem menu nas últimas 24 h: manda o menu "sobre qual produto?".
  */
 async function atendimentoAutomatico(m: MensagemMeta, leadId: number | null) {
-  if (!m.from || !leadId || !(await menuAtivo())) return;
+  if (!m.from || !leadId) return;
+  await avancarSeRespondeu(m.from, leadId);
+  if (!(await menuAtivo())) return;
   const escolha = m.interactive?.list_reply ?? m.interactive?.button_reply;
 
   if (m.type === "interactive" && escolha?.id) {
@@ -774,6 +779,23 @@ async function atendimentoAutomatico(m: MensagemMeta, leadId: number | null) {
   await salvarEnviada(wamid, leadId, m.from, "menu", `${texto}\n\n${linhas.map((l) => `• ${l.title}`).join("\n")}`);
 }
 
+/**
+ * Lead que recebeu um modelo/campanha da Nuvox e respondeu: sai de "Novo" e vai para "Contato".
+ * (Quem chega sozinho pelo menu fica em Novo até você mover.)
+ */
+async function avancarSeRespondeu(telefone: string, leadId: number) {
+  const [negocio] = await consultar<{ id: number; etapa: string }>(
+    `SELECT id, etapa FROM negocios WHERE lead_id = ? ORDER BY created_at DESC, id DESC LIMIT 1`,
+    [leadId],
+  );
+  if (negocio?.etapa !== "novo") return;
+  const [chamado] = await consultar(
+    `SELECT 1 FROM mensagens_whatsapp WHERE (telefone = ? OR lead_id = ?) AND direcao = 'saida' AND tipo = 'template' LIMIT 1`,
+    [telefone, leadId],
+  );
+  if (chamado) await moverNegocio(negocio.id, "contato");
+}
+
 async function responderAuto(telefone: string, leadId: number, texto: string) {
   const wamid = await enviarParaMeta(telefone, { type: "text", text: { body: texto, preview_url: false } });
   await salvarEnviada(wamid, leadId, telefone, "text", texto);
@@ -795,19 +817,29 @@ const MSG_JANELA =
   "Passaram 24 horas desde a última mensagem do cliente (ou ele ainda não escreveu). Pela regra da Meta, agora só dá para chamar com um modelo de mensagem aprovado.";
 
 /** Envia uma mensagem pela Graph API e devolve o wamid. */
-async function enviarParaMeta(telefone: string, conteudo: Record<string, unknown>): Promise<string> {
+export async function enviarParaMeta(telefone: string, conteudo: Record<string, unknown>): Promise<string> {
+  return (await enviarParaMetaComContato(telefone, conteudo)).wamid;
+}
+
+/**
+ * Envia e devolve também o número como a Meta o conhece (wa_id). No Brasil ele
+ * pode vir sem o 9º dígito: as respostas chegam desse número, então a conversa
+ * deve ser gravada nele para não se dividir em duas.
+ */
+export async function enviarParaMetaComContato(telefone: string, conteudo: Record<string, unknown>): Promise<{ wamid: string; waId: string }> {
   const numeroId = await numeroConfigurado();
   if (!variavel("WHATSAPP_TOKEN") || !numeroId) throw new ErroWhatsapp("WhatsApp ainda não configurado no servidor.", 503);
-  const r = await graph<{ messages?: { id?: string }[] }>(`${encodeURIComponent(numeroId)}/messages`, {
+  const r = await graph<{ messages?: { id?: string }[]; contacts?: { wa_id?: string }[] }>(`${encodeURIComponent(numeroId)}/messages`, {
     method: "POST",
     body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: telefone, ...conteudo }),
   });
   const wamid = r.ok ? r.dados.messages?.[0]?.id : undefined;
   if (!wamid) throw new ErroWhatsapp(`A Meta recusou o envio: ${r.ok ? "sem identificação da mensagem" : r.erro}`, 502);
-  return wamid;
+  const waId = r.ok ? r.dados.contacts?.[0]?.wa_id : undefined;
+  return { wamid, waId: waId && telefoneValido(waId) ? waId : telefone };
 }
 
-async function salvarEnviada(
+export async function salvarEnviada(
   wamid: string,
   leadId: number | null,
   telefone: string,
@@ -949,7 +981,7 @@ export async function enviarModelo(telefone: string, corpo: unknown): Promise<Me
   }
   const usados = valores.slice(0, modelo.variaveis);
   const componentes = usados.length ? [{ type: "body", parameters: usados.map((text) => ({ type: "text", text })) }] : [];
-  const wamid = await enviarParaMeta(telefone, {
+  const { wamid, waId } = await enviarParaMetaComContato(telefone, {
     type: "template",
     template: { name: modelo.nome, language: { code: modelo.idioma }, components: componentes },
   });
@@ -959,7 +991,8 @@ export async function enviarModelo(telefone: string, corpo: unknown): Promise<Me
     leadId = (await janelaDe(telefone)).leadId ?? (await leadDoTelefone(telefone)) ?? 0;
   }
   const texto = modelo.corpo.replace(/\{\{(\d+)\}\}/g, (_, n) => usados[Number(n) - 1] ?? "");
-  return salvarEnviada(wamid, leadId || null, telefone, "template", texto);
+  // O número pode mudar (wa_id sem o 9º dígito): a tela abre a conversa no número certo.
+  return { ...(await salvarEnviada(wamid, leadId || null, waId, "template", texto)), telefone: waId };
 }
 
 /** Telefone da rota: só dígitos, 8 a 15 (formato da Meta). */

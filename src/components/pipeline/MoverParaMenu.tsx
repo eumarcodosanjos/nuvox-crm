@@ -1,4 +1,4 @@
-import { ArrowRight, Ellipsis, Pencil, X } from "lucide-react";
+import { ArrowRight, Check, Ellipsis, Pencil, X } from "lucide-react";
 import { Icone } from "@/components/marca/Icone";
 import {
   DropdownMenu,
@@ -8,8 +8,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { Etapa } from "@/lib/tipos";
-import { COLUNAS, TITULO_COLUNA } from "./etapas";
+import { TEMPERATURAS } from "@/components/leads/temperatura";
+import type { Etapa, Temperatura } from "@/lib/tipos";
+import { COLUNAS, tituloEtapa } from "./etapas";
 
 /** Menu do card: "Editar lead" e a alternativa ao arrastar (melhor no celular e no teclado): "Mover para…". */
 export function MoverParaMenu({
@@ -17,11 +18,17 @@ export function MoverParaMenu({
   nome,
   aoMover,
   aoEditar,
+  produto,
+  temperatura,
+  aoTemperatura,
 }: {
   etapaAtual: Etapa;
   nome: string;
   aoMover: (etapa: Etapa) => void;
   aoEditar?: () => void;
+  produto?: string | null;
+  temperatura?: Temperatura | null;
+  aoTemperatura?: (t: Temperatura | null) => void;
 }) {
   return (
     <DropdownMenu>
@@ -45,9 +52,22 @@ export function MoverParaMenu({
         {COLUNAS.map((etapa) => (
           <DropdownMenuItem key={etapa} disabled={etapa === etapaAtual} onSelect={() => aoMover(etapa)}>
             <Icone icone={ArrowRight} className="size-4 text-apoio" />
-            {etapa === "fechado" ? "Fechado" : TITULO_COLUNA[etapa]}
+            {tituloEtapa(etapa, produto, true)}
           </DropdownMenuItem>
         ))}
+        {aoTemperatura && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Temperatura</DropdownMenuLabel>
+            {TEMPERATURAS.map((t) => (
+              <DropdownMenuItem key={t.valor} onSelect={() => aoTemperatura(temperatura === t.valor ? null : t.valor)}>
+                <Icone icone={t.icone} className={`size-4 ${t.cor}`} />
+                {t.rotulo}
+                {temperatura === t.valor && <Icone icone={Check} className="ml-auto size-4 text-limao" />}
+              </DropdownMenuItem>
+            ))}
+          </>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem className="text-alerta focus:text-alerta" onSelect={() => aoMover("perdido")}>
           <Icone icone={X} className="size-4" />
