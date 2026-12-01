@@ -9,6 +9,7 @@ import { OrigemBarra } from "@/components/dashboard/OrigemBarra";
 import { ProdutoLinha } from "@/components/dashboard/ProdutoLinha";
 import { PropostaItem } from "@/components/dashboard/PropostaItem";
 import { TarefaItem } from "@/components/dashboard/TarefaItem";
+import { PublicoDashboard } from "@/components/dashboard/Publico";
 import { CabecalhoPagina } from "@/components/app/CabecalhoPagina";
 import { FiltroProduto } from "@/components/app/FiltroProduto";
 import { IndicadoresCompactos, type CelulaIndicador } from "@/components/dashboard/IndicadoresCompactos";
@@ -82,6 +83,9 @@ export default function Dashboard() {
         <TarefasDeHoje />
         <OrigemDosLeads periodo={periodo} tituloPeriodo={tituloPeriodo} />
       </div>
+
+      {/* 5. Público: estados, cidades e perfil dos leads */}
+      <PublicoDashboard />
     </div>
   );
 }

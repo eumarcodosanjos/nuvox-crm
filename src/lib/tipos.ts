@@ -295,3 +295,22 @@ export interface CampanhaDetalhe extends Campanha {
   corpo: string;
   envios: EnvioCampanha[];
 }
+
+/* ── Público (Dashboard) ────────────────────────────────────────── */
+
+export interface PublicoResposta {
+  total: number;
+  clientes: number;
+  conversaram: number;
+  contato: { ambos: number; soTelefone: number; soEmail: number; nenhum: number };
+  /** Leads sem UF nem DDD reconhecível. */
+  semEstado: number;
+  /** Leads sem UF cadastrada cujo estado veio do DDD. */
+  estadoPeloDdd: number;
+  porUf: { uf: string; n: number }[];
+  porCidade: { cidade: string; uf: string | null; n: number }[];
+  porTipo: { tipo: string; n: number }[];
+  porOrigem: { origem: string; n: number }[];
+  porTemperatura: { temperatura: string; n: number }[];
+  porProduto: { produto: string; cor: string; n: number }[];
+}

@@ -11,6 +11,7 @@
  *   GET    /api/dashboard/propostas-vencendo
  *   GET    /api/dashboard/tarefas-hoje
  *   GET    /api/dashboard/origem-leads?periodo=mes
+ *   GET    /api/dashboard/publico?produto=ID            estados, cidades e perfil dos leads
  *   GET    /api/leads                  leads com o negócio mais recente
  *   POST   /api/leads                  cria lead + negócio (422 com { campos } se inválido)
  *   GET    /api/leads/:id              lead com o negócio mais recente (para editar)
@@ -58,6 +59,7 @@ import * as campanhas from "./campanhas.js";
 import * as push from "./push.js";
 import * as whatsapp from "./whatsapp.js";
 import * as email from "./email.js";
+import * as publico from "./publico.js";
 
 const json = (dados: unknown, status = 200) =>
   new Response(JSON.stringify(dados), {
@@ -162,6 +164,8 @@ export async function tratar(req: Request): Promise<Response> {
           return json(await dash.tarefasHoje(produto));
         case "dashboard/origem-leads":
           return json(await dash.origemLeads(periodo, produto));
+        case "dashboard/publico":
+          return json(await publico.publico(produto));
       }
     }
 
