@@ -81,14 +81,8 @@ export function SeloCentral({ compacto = false, className }: { compacto?: boolea
           compacto ? "px-2" : "px-1",
         )}
       >
-        <span aria-hidden className={cn("size-2.5 shrink-0 rounded-full", e.ponto)} />
-        {compacto ? (
-          <span className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-rotulo text-apoio">{e.tipo === "ok" ? "Central" : `Central · ${e.curto}`}</span>
-        ) : (
-          <span className="min-w-0 text-xs leading-snug text-apoio">
-            <span className="font-semibold text-tatame">Central Nuvox</span> · {e.texto}
-          </span>
-        )}
+        <span aria-hidden className={cn("size-2.5 shrink-0", e.tipo === "ok" ? "bg-limao" : "bg-alerta")} />
+        <span className="whitespace-nowrap text-xs font-semibold text-tatame">{compacto ? "Central" : "Central Nuvox"}</span>
       </button>
 
       {aberto && (

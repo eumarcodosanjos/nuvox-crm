@@ -20,7 +20,6 @@ import { Icone } from "@/components/marca/Icone";
 import { NuvoxLogo } from "@/components/marca/NuvoxLogo";
 import { SeloCentral } from "./SeloCentral";
 import { useNaoLidasWhatsapp } from "@/hooks/useWhatsapp";
-import { USUARIO } from "@/lib/usuario";
 import { cn } from "@/lib/utils";
 
 export const ITENS_MENU: { rota: string; rotulo: string; icone: LucideIcon }[] = [
@@ -67,24 +66,6 @@ function Itens({ aoNavegar, naoLidas }: { aoNavegar?: () => void; naoLidas: numb
   );
 }
 
-/** Dono do CRM no rodapé do menu (uso pessoal, sem login por enquanto). */
-function Usuario() {
-  return (
-    <div className="flex min-h-11 items-center gap-3 border-t border-borda pt-4">
-      <span
-        aria-hidden
-        className="flex size-9 shrink-0 items-center justify-center bg-roxo font-titulo text-sm text-tatame"
-      >
-        {USUARIO.nome.trim().charAt(0)}
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold text-tatame">{USUARIO.nome}</p>
-        <p className="truncate text-xs text-apoio">{USUARIO.cargo}</p>
-      </div>
-    </div>
-  );
-}
-
 /** Conteúdo do menu, igual no computador (barra fixa) e no celular (gaveta). */
 function ConteudoMenu({ aoNavegar, naoLidas }: { aoNavegar?: () => void; naoLidas: number }) {
   return (
@@ -93,13 +74,14 @@ function ConteudoMenu({ aoNavegar, naoLidas }: { aoNavegar?: () => void; naoLida
         <Itens aoNavegar={aoNavegar} naoLidas={naoLidas} />
       </nav>
       <InstalarApp className="mb-4 w-full" />
-      <SeloCentral className="mb-2" />
-      <Usuario />
-      {import.meta.env.PROD && (
-        <form action="/api/auth/logout" method="post">
-          <button className="mt-2 min-h-11 text-sm text-apoio hover:text-tatame" type="submit">Sair</button>
-        </form>
-      )}
+      <div className="flex items-center justify-between gap-2 border-t border-borda pt-3">
+        <SeloCentral className="min-w-0" />
+        {import.meta.env.PROD && (
+          <form action="/api/auth/logout" method="post">
+            <button className="min-h-11 px-1 text-sm text-apoio hover:text-tatame" type="submit">Sair</button>
+          </form>
+        )}
+      </div>
     </>
   );
 }
