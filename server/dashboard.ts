@@ -112,9 +112,11 @@ export async function funil(periodo: Periodo, produto: FiltroProduto = null): Pr
 
   // Indicadores do rodapé: histórico completo
   const decididos = fechados.length + perdidos.length;
+  // Negócio com fechamento anterior à criação (cliente antigo cadastrado depois) não entra no ciclo.
   const ciclos = fechados
     .filter((n) => n.fechado_em)
-    .map((n) => (Date.parse(n.fechado_em!) - Date.parse(n.created_at)) / DIA_MS);
+    .map((n) => (Date.parse(n.fechado_em!) - Date.parse(n.created_at)) / DIA_MS)
+    .filter((dias) => Number.isFinite(dias) && dias >= 0);
 
   // "Pipeline por produto" mostra sempre os três produtos, para comparar.
   const abertos = todos.filter((n) => ABERTAS.includes(n.etapa));

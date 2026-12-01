@@ -14,6 +14,8 @@
  *   POST   /api/integracoes/central/leads              Central Nuvox: lead (idempotente pela ref)
  *   POST   /api/integracoes/central/tarefas            Central Nuvox: tarefa (idempotente pela ref)
  *   GET    /api/integracoes/central/resumo             Central Nuvox: números do mês
+ *   POST   /api/integracoes/central/ciclo              Central Nuvox: último ciclo de envio (selo de conexão)
+ *   GET    /api/central/status                         selo da Central no CRM (último ciclo)
  *   GET    /api/integracoes/central/refs               Central Nuvox: refs já recebidas (leads e tarefas)
  *   GET    /api/dashboard/publico?produto=ID            estados, cidades e perfil dos leads
  *   GET    /api/leads                  leads com o negócio mais recente
@@ -104,6 +106,9 @@ export async function tratar(req: Request): Promise<Response> {
     }
     if (rota === "integracoes/central/resumo" && req.method === "GET") return json(await central.resumo());
     if (rota === "integracoes/central/refs" && req.method === "GET") return json({ refs: await central.listarRefs() });
+    if (rota === "integracoes/central/ciclo" && req.method === "POST") return json(await central.registrarCiclo(await req.json().catch(() => null)));
+    // Selo da Central no CRM (rota privada comum, com o login de quem usa o CRM).
+    if (rota === "central/status" && req.method === "GET") return json({ ultimoCiclo: await central.ultimoCiclo() });
     if (rota === "whatsapp/webhook") {
       if (req.method === "GET") return whatsapp.verificarWebhook(url);
       if (req.method === "POST") return await whatsapp.receberWebhook(req);

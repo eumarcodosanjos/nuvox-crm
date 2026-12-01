@@ -18,6 +18,7 @@ import {
 import { InstalarApp } from "@/components/app/InstalarApp";
 import { Icone } from "@/components/marca/Icone";
 import { NuvoxLogo } from "@/components/marca/NuvoxLogo";
+import { SeloCentral } from "./SeloCentral";
 import { useNaoLidasWhatsapp } from "@/hooks/useWhatsapp";
 import { USUARIO } from "@/lib/usuario";
 import { cn } from "@/lib/utils";
@@ -92,6 +93,7 @@ function ConteudoMenu({ aoNavegar, naoLidas }: { aoNavegar?: () => void; naoLida
         <Itens aoNavegar={aoNavegar} naoLidas={naoLidas} />
       </nav>
       <InstalarApp className="mb-4 w-full" />
+      <SeloCentral className="mb-2" />
       <Usuario />
       {import.meta.env.PROD && (
         <form action="/api/auth/logout" method="post">
@@ -176,6 +178,7 @@ export function SidebarNav() {
         <NavLink to="/dashboard" className="flex min-h-11 items-center px-1" aria-label="Nuvox CRM — Dashboard">
           <NuvoxLogo compacto />
         </NavLink>
+        <SeloCentral compacto className="ml-auto min-w-0" />
       </header>
     </>
   );

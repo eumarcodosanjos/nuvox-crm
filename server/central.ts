@@ -11,6 +11,19 @@ import { consultar } from "./db.js";
 import { kpis, tarefasHoje } from "./dashboard.js";
 import { ErroValidacao } from "./leads.js";
 
+/** Último ciclo de envio da Central (selo de conexão). */
+export type CicloCentral = {
+  em: string;
+  ok: boolean;
+  via: "binding" | "http";
+  enviados: number;
+  criados: number;
+  ja_no_crm: number;
+  erros: number;
+  falha: string | null;
+  recebido_em: string;
+};
+
 export class ErroLimite extends Error {}
 
 const LIMITE_POR_MINUTO = 200;
@@ -250,6 +263,7 @@ export async function resumo() {
     meta_mes_centavos: k.meta.valor,
     tarefas_hoje: hoje.filter((t) => !t.concluida).length,
     leads_novos_7d: novos?.n ?? 0,
+    central_ultimo_ciclo: await ultimoCiclo(),
   };
 }
 
@@ -264,4 +278,49 @@ export async function listarRefs(): Promise<string[]> {
      ORDER BY ref`,
   );
   return linhas.map((l) => l.ref);
+}
+
+/* ── Selo de conexão: último ciclo da Central ──────────────────── */
+
+const CHAVE_CICLO = "central_ultimo_ciclo";
+const inteiro = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 1_000_000 ? v : null);
+
+export async function registrarCiclo(corpo: unknown) {
+  const c = (corpo ?? {}) as Record<string, unknown>;
+  const erros: Record<string, string> = {};
+  const em = typeof c.em === "string" ? Date.parse(c.em) : NaN;
+  if (!Number.isFinite(em) || em > Date.now() + 5 * 60_000) erros.em = "Data inválida (ISO-8601, não no futuro).";
+  if (typeof c.ok !== "boolean") erros.ok = "Use true ou false.";
+  if (c.via !== "binding" && c.via !== "http") erros.via = 'Use "binding" ou "http".';
+  for (const campo of ["enviados", "criados", "ja_no_crm", "erros"]) if (inteiro(c[campo]) == null) erros[campo] = "Número inteiro ≥ 0.";
+  if (c.falha != null && typeof c.falha !== "string") erros.falha = "Texto ou null.";
+  if (Object.keys(erros).length) throw new ErroValidacao(erros);
+
+  const ciclo: CicloCentral = {
+    em: new Date(em).toISOString(),
+    ok: c.ok as boolean,
+    via: c.via as "binding" | "http",
+    enviados: c.enviados as number,
+    criados: c.criados as number,
+    ja_no_crm: c.ja_no_crm as number,
+    erros: c.erros as number,
+    falha: typeof c.falha === "string" ? c.falha.trim().slice(0, 300) || null : null,
+    recebido_em: new Date().toISOString(),
+  };
+  await consultar(
+    `INSERT INTO configuracoes (chave, valor) VALUES (?, ?)
+     ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor, atualizado_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+    [CHAVE_CICLO, JSON.stringify(ciclo)],
+  );
+  return { ok: true };
+}
+
+export async function ultimoCiclo(): Promise<CicloCentral | null> {
+  const [l] = await consultar<{ valor: string }>(`SELECT valor FROM configuracoes WHERE chave = ?`, [CHAVE_CICLO]);
+  if (!l) return null;
+  try {
+    return JSON.parse(l.valor) as CicloCentral;
+  } catch {
+    return null;
+  }
 }

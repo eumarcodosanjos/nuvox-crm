@@ -20,7 +20,7 @@ import { autorizarCRM } from "./auth.js";
 import { accessConfigurado, verificarAccess } from "./access.js";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { ErroValidacao } from "../server/leads.js";
-import { ErroLimite, contarChamada, listarRefs, receberLead, receberTarefa, resumo } from "../server/central.js";
+import { ErroLimite, contarChamada, listarRefs, receberLead, receberTarefa, registrarCiclo, resumo } from "../server/central.js";
 
 type Ambiente = Record<string, unknown> & { ASSETS?: { fetch: (r: Request) => Promise<Response> } };
 
@@ -132,5 +132,10 @@ export class CentralIntegracao extends WorkerEntrypoint<Ambiente> {
   async refs() {
     definirAmbiente(this.env);
     return semExcecaoSolta(() => listarRefs());
+  }
+  /** Fim de cada ciclo de envio da Central: guarda o último (selo de conexão). */
+  async registrarCiclo(ciclo: unknown) {
+    definirAmbiente(this.env);
+    return semExcecaoSolta(() => registrarCiclo(ciclo));
   }
 }
