@@ -55,6 +55,23 @@ const botaoBorda =
   "flex min-h-11 items-center justify-center gap-2 border border-borda px-4 text-[11px] font-semibold uppercase tracking-rotulo text-tatame hover:border-tatame disabled:opacity-40";
 const MAX = 500;
 
+/** Mesmo critério do servidor: o texto é um HTML pronto? */
+const ehHtml = (t: string) =>
+  /^\s*(<!doctype\s+html|<html[\s>])/i.test(t) || /<\/?(table|div|p|br|body|a|img|h[1-6]|span|td|tr)[\s/>]/i.test(t);
+
+/** Prévia do e-mail HTML num quadro isolado (sem scripts, sem acesso ao CRM). */
+function PreviaHtml({ html, altura = 420 }: { html: string; altura?: number }) {
+  return (
+    <iframe
+      title="Prévia do e-mail"
+      sandbox=""
+      srcDoc={html}
+      style={{ height: altura }}
+      className="w-full border border-borda bg-white"
+    />
+  );
+}
+
 function useStatusEmail() {
   return useQuery({ queryKey: ["email", "status"], queryFn: () => api<StatusEmail>("email/status"), staleTime: 60_000 });
 }
@@ -415,7 +432,7 @@ function Detalhe({ id, aoVoltar }: { id: number; aoVoltar: () => void }) {
           </p>
         </div>
       </div>
-      <p className="whitespace-pre-wrap border-l-2 border-borda px-3 text-sm text-apoio">{c.corpo}</p>
+      {ehHtml(c.corpo) ? <PreviaHtml html={c.corpo} /> : <p className="whitespace-pre-wrap border-l-2 border-borda px-3 text-sm text-apoio">{c.corpo}</p>}
       <Numeros r={c} />
       {(progresso || erro) && (
         <p role={erro ? "alert" : "status"} className={cn("border-l-2 px-3 text-sm", erro ? "border-alerta text-alerta" : "border-limao text-tatame")}>
@@ -560,8 +577,13 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
               <label className="flex flex-col gap-1.5">
                 <span className="rotulo">Texto</span>
                 <textarea className={cn(campo, "resize-y py-2.5")} rows={10} value={corpo} onChange={(e) => setCorpo(e.target.value)} />
-                <span className="text-xs text-apoio">Linha em branco separa parágrafos. Links (https://…) viram clicáveis.</span>
+                {ehHtml(corpo) ? (
+                  <span className="text-xs text-limao">HTML reconhecido: vai como e-mail formatado (o rodapé de descadastro entra sozinho). Prévia abaixo.</span>
+                ) : (
+                  <span className="text-xs text-apoio">Texto simples: linha em branco separa parágrafos e links viram clicáveis. Também pode colar um HTML pronto.</span>
+                )}
               </label>
+              {ehHtml(corpo) && <PreviaHtml html={corpo} />}
               <div className="flex flex-col gap-1.5">
                 <span className="rotulo">Enviar um teste para</span>
                 <div className="flex gap-2">

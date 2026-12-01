@@ -284,7 +284,7 @@ type Dest = { email: string; nome: string; organizacao: string | null; produto: 
 const escapar = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Troca {nome}, {primeiro_nome}, {organizacao}, {produto}; sem o dado, some sem deixar "Olá, !". */
-function preencher(texto: string, d: Dest) {
+function preencher(texto: string, d: Dest, comoHtml = false) {
   const primeiro = d.nome.trim().split(/\s+/)[0] ?? "";
   const valores: Record<string, string> = {
     nome: d.nome.trim(),
@@ -293,7 +293,10 @@ function preencher(texto: string, d: Dest) {
     produto: d.produto?.replace(/^Nuvox Federações$/, "Nuvox Sistemas") ?? "",
   };
   return texto
-    .replace(/\{(nome|primeiro_nome|organizacao|produto)\}/gi, (_, k: string) => valores[k.toLowerCase()] ?? "")
+    .replace(/\{(nome|primeiro_nome|organizacao|produto)\}/gi, (_, k: string) => {
+      const v = valores[k.toLowerCase()] ?? "";
+      return comoHtml ? escapar(v) : v;
+    })
     .replace(/,\s*([!?.])/g, "$1")
     .replace(/[ \t]{2,}/g, " ");
 }
@@ -310,8 +313,44 @@ function textoParaHtml(texto: string) {
     .join("");
 }
 
-async function montar(assunto: string, corpo: string, d: Dest, rem: Remetente) {
+/** O corpo é um HTML pronto (colado de um editor de e-mail), e não texto simples? */
+export function ehHtml(corpo: string) {
+  return /^\s*(<!doctype\s+html|<html[\s>])/i.test(corpo) || /<\/?(table|div|p|br|body|a|img|h[1-6]|span|td|tr)[\s/>]/i.test(corpo);
+}
+
+/** Versão em texto do HTML (vai junto no e-mail, para quem não abre HTML e para os filtros de spam). */
+function htmlParaTexto(html: string) {
+  return html
+    .replace(/<(head|style|script|title)[\s\S]*?<\/\1>/gi, "")
+    .replace(/<a\s[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href: string, t: string) => `${t.replace(/<[^>]+>/g, "").trim()} (${href})`)
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|tr|h[1-6]|li|table)>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export async function montar(assunto: string, corpo: string, d: Dest, rem: Remetente) {
   const link = await linkDescadastro(d.email);
+  if (ehHtml(corpo)) {
+    // HTML pronto: vai como está (com as variáveis preenchidas) e ganha o rodapé de descadastro antes do </body>.
+    const rodape = `<p style="max-width:560px;margin:16px auto;padding:0 12px;font:12px/1.5 Arial,Helvetica,sans-serif;color:#8a8a85;text-align:center">${escapar(rem.nome)} · Nuvox<br>Não quer mais receber nossos e-mails? <a href="${link}" style="color:#8a8a85">Descadastrar</a></p>`;
+    const preenchido = preencher(corpo, d, true);
+    const html = /<\/body>/i.test(preenchido) ? preenchido.replace(/<\/body>/i, `${rodape}</body>`) : `${preenchido}${rodape}`;
+    return {
+      assunto: preencher(assunto, d),
+      texto: `${htmlParaTexto(preencher(corpo, d))}\n\n—\n${rem.nome} · Nuvox\nNão quer mais receber? ${link}`,
+      html,
+      link,
+    };
+  }
   const texto = preencher(corpo, d);
   const html = `<!doctype html><html lang="pt-BR"><body style="margin:0;padding:24px 12px;background:#F2F2F0">
 <div style="max-width:560px;margin:0 auto;background:#FFFFFF;padding:28px 24px;font:16px/1.55 Arial,Helvetica,sans-serif;color:#141414">
@@ -356,7 +395,7 @@ async function remetenteObrigatorio() {
 
 function validarMensagem(c: { assunto?: unknown; corpo?: unknown }) {
   const assunto = typeof c.assunto === "string" ? c.assunto.trim().slice(0, 200) : "";
-  const corpo = typeof c.corpo === "string" ? c.corpo.trim().slice(0, 20000) : "";
+  const corpo = typeof c.corpo === "string" ? c.corpo.trim().slice(0, 200000) : "";
   if (!assunto) throw new ErroEmail("Escreva o assunto.");
   if (!corpo) throw new ErroEmail("Escreva o texto do e-mail.");
   return { assunto, corpo };
