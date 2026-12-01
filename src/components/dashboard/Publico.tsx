@@ -193,7 +193,7 @@ export function PublicoDashboard() {
             </div>
             <div>
               <p className="rotulo mb-1.5 !text-[10px]">Origem</p>
-              <Barras itens={d.porOrigem.map((o) => ({ chave: o.origem, rotulo: ROTULO_ORIGEM[o.origem as Origem] ?? o.origem, n: o.n }))} total={d.total} />
+              <Barras itens={d.porOrigem.map((o) => ({ chave: o.origem, rotulo: o.origem === "central" ? "Central Nuvox" : (ROTULO_ORIGEM[o.origem as Origem] ?? o.origem), n: o.n }))} total={d.total} />
             </div>
           </div>
         </Bloco>

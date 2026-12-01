@@ -194,7 +194,7 @@ export async function tarefasHoje(produto: FiltroProduto = null): Promise<Tarefa
        FROM tarefas t
        LEFT JOIN negocios n  ON n.id = t.negocio_id
        LEFT JOIN produtos pr ON pr.id = n.produto_id
-       LEFT JOIN leads l     ON l.id = n.lead_id
+       LEFT JOIN leads l     ON l.id = COALESCE(n.lead_id, t.lead_id)
       WHERE t.data_hora >= ? AND t.data_hora < ?
         AND (? IS NULL OR n.produto_id = ?)
       ORDER BY t.data_hora ASC, t.id ASC`,

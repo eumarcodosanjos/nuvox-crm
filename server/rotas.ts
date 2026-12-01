@@ -11,6 +11,9 @@
  *   GET    /api/dashboard/propostas-vencendo
  *   GET    /api/dashboard/tarefas-hoje
  *   GET    /api/dashboard/origem-leads?periodo=mes
+ *   POST   /api/integracoes/central/leads              Central Nuvox: lead (idempotente pela ref)
+ *   POST   /api/integracoes/central/tarefas            Central Nuvox: tarefa (idempotente pela ref)
+ *   GET    /api/integracoes/central/resumo             Central Nuvox: números do mês
  *   GET    /api/dashboard/publico?produto=ID            estados, cidades e perfil dos leads
  *   GET    /api/leads                  leads com o negócio mais recente
  *   POST   /api/leads                  cria lead + negócio (422 com { campos } se inválido)
@@ -60,6 +63,7 @@ import * as push from "./push.js";
 import * as whatsapp from "./whatsapp.js";
 import * as email from "./email.js";
 import * as publico from "./publico.js";
+import * as central from "./central.js";
 
 const json = (dados: unknown, status = 200) =>
   new Response(JSON.stringify(dados), {
@@ -88,6 +92,16 @@ export async function tratar(req: Request): Promise<Response> {
 
   try {
     if (rota.startsWith("integracoes/kime/")) return await tratarKime(req, rota);
+    // Central Nuvox (o Worker já conferiu o Service Token do Access).
+    if (rota === "integracoes/central/leads" && req.method === "POST") {
+      await central.contarChamada();
+      return json(await central.receberLead(await req.json().catch(() => null)));
+    }
+    if (rota === "integracoes/central/tarefas" && req.method === "POST") {
+      await central.contarChamada();
+      return json(await central.receberTarefa(await req.json().catch(() => null)));
+    }
+    if (rota === "integracoes/central/resumo" && req.method === "GET") return json(await central.resumo());
     if (rota === "whatsapp/webhook") {
       if (req.method === "GET") return whatsapp.verificarWebhook(url);
       if (req.method === "POST") return await whatsapp.receberWebhook(req);
@@ -251,6 +265,7 @@ export async function tratar(req: Request): Promise<Response> {
     if (e instanceof whatsapp.ErroWhatsapp) return erro(e.message, e.status);
     if (e instanceof fluxo.ErroFluxo) return erro(e.message, e.status);
     if (e instanceof email.ErroEmail) return erro(e.message, e.status);
+    if (e instanceof central.ErroLimite) return erro(e.message, 429);
     console.error(`[api] ${req.method} /${rota}`, e);
     const msg = e instanceof ErroBanco ? e.message : "Erro interno. Tente de novo em instantes.";
     return erro(msg, 500);

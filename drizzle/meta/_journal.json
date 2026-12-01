@@ -78,6 +78,13 @@
       "when": 1796081209168,
       "tag": "0010_email_ses",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796152514665,
+      "tag": "0011_integracao_central",
+      "breakpoints": true
     }
   ]
 }

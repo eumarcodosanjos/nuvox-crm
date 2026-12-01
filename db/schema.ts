@@ -83,6 +83,12 @@ export const leads = sqliteTable(
     qtd_alunos: integer("qtd_alunos"),
     /** quente | morno | frio (validado no servidor; coluna adicionada depois, sem CHECK). */
     temperatura: text("temperatura"),
+    /** Id do item no sistema de origem (ex.: "central:placar:123"); garante que reenvio não duplica. */
+    ref_externa: text("ref_externa"),
+    /** De onde veio, em texto livre (ex.: "Baixou o placar · Nuvox Combat"). */
+    fonte: text("fonte"),
+    /** Consentimento para marketing: 1 sim, 0 não (fica fora das campanhas), null não informado. */
+    aceita_marketing: integer("aceita_marketing"),
     created_at: text("created_at").notNull().default(agora),
   },
   (t) => [
@@ -96,6 +102,7 @@ export const leads = sqliteTable(
       sql`(${t.qtd_escolas} IS NULL OR ${t.qtd_escolas} >= 0) AND (${t.qtd_alunos} IS NULL OR ${t.qtd_alunos} >= 0)`,
     ),
     index("leads_created_at_idx").on(t.created_at),
+    uniqueIndex("leads_ref_externa_idx").on(t.ref_externa),
   ],
 );
 
@@ -153,10 +160,15 @@ export const tarefas = sqliteTable(
     canal: text("canal", { enum: CANAIS }).notNull(),
     data_hora: text("data_hora").notNull(),
     concluida: integer("concluida", { mode: "boolean" }).notNull().default(false),
+    /** Lead da tarefa quando não há negócio (ex.: tarefas criadas pela Central). */
+    lead_id: integer("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    descricao: text("descricao"),
+    ref_externa: text("ref_externa"),
   },
   (t) => [
     check("tarefas_canal_check", sql`${t.canal} IN (${lista(CANAIS)})`),
     index("tarefas_data_hora_idx").on(t.data_hora),
+    uniqueIndex("tarefas_ref_externa_idx").on(t.ref_externa),
   ],
 );
 
@@ -351,4 +363,11 @@ export const campanhaEmailEnvios = sqliteTable(
 export const emailDescadastros = sqliteTable("email_descadastros", {
   email: text("email").primaryKey().notNull(),
   criado_em: text("criado_em").notNull().default(agora),
+});
+
+/** Contador por janela de 1 minuto (limite de chamadas das integrações). */
+export const limitesApi = sqliteTable("limites_api", {
+  chave: text("chave").primaryKey().notNull(),
+  janela: integer("janela").notNull(),
+  contagem: integer("contagem").notNull().default(0),
 });

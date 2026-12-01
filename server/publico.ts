@@ -68,7 +68,7 @@ export async function publico(produto: number | null): Promise<PublicoResposta> 
     conversou: number;
     cliente: number;
   }>(
-    `SELECT l.id, l.uf, l.municipio, l.tipo, l.origem, l.temperatura, l.telefone, l.email,
+    `SELECT l.id, l.uf, l.municipio, l.tipo, CASE WHEN l.ref_externa LIKE 'central:%' THEN 'central' ELSE l.origem END AS origem, l.temperatura, l.telefone, l.email,
             EXISTS (SELECT 1 FROM mensagens_whatsapp m WHERE m.lead_id = l.id AND m.direcao = 'entrada') AS conversou,
             EXISTS (SELECT 1 FROM negocios n WHERE n.lead_id = l.id AND n.etapa = 'fechado' AND (? IS NULL OR n.produto_id = ?)) AS cliente
        FROM leads l

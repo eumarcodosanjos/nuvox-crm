@@ -58,7 +58,7 @@ export async function criarCampanha(corpo: unknown): Promise<{ id: number; desti
   const leads = await consultar<{ id: number; nome: string; telefone: string | null; conversa: string | null }>(
     `SELECT l.id, l.nome, l.telefone,
             (SELECT telefone FROM mensagens_whatsapp WHERE lead_id = l.id ORDER BY criado_em DESC, id DESC LIMIT 1) AS conversa
-       FROM leads l WHERE l.id IN (SELECT value FROM json_each(?))`,
+       FROM leads l WHERE l.id IN (SELECT value FROM json_each(?)) AND (l.aceita_marketing IS NULL OR l.aceita_marketing <> 0)`,
     [JSON.stringify(ids)], // um parâmetro só: o D1 aceita no máximo 100 por consulta
   );
   const comTelefone = leads

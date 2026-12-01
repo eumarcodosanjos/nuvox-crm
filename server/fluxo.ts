@@ -104,9 +104,9 @@ export async function criarTarefa(corpo: unknown) {
 /** Próximas tarefas abertas do lead (para mostrar na conversa). */
 export async function tarefasDoLead(leadId: number) {
   const linhas = await consultar<{ id: number; titulo: string; data_hora: string; canal: string }>(
-    `SELECT t.id, t.titulo, t.data_hora, t.canal FROM tarefas t JOIN negocios n ON n.id = t.negocio_id
-      WHERE n.lead_id = ? AND t.concluida = 0 ORDER BY t.data_hora ASC LIMIT 5`,
-    [leadId],
+    `SELECT t.id, t.titulo, t.data_hora, t.canal FROM tarefas t LEFT JOIN negocios n ON n.id = t.negocio_id
+      WHERE (n.lead_id = ? OR t.lead_id = ?) AND t.concluida = 0 ORDER BY t.data_hora ASC LIMIT 5`,
+    [leadId, leadId],
   );
   return linhas.map((t) => ({ id: t.id, titulo: t.titulo, dataHora: t.data_hora, canal: t.canal }));
 }
@@ -167,7 +167,7 @@ export async function excluirLead(id: number) {
   if ((await consultar(`SELECT 1 FROM licencas WHERE lead_id = ? LIMIT 1`, [id])).length) {
     throw new ErroFluxo("Esse lead é cliente com licença ativa no CRM; não dá para excluir.", 409);
   }
-  await consultar(`DELETE FROM tarefas WHERE negocio_id IN (SELECT id FROM negocios WHERE lead_id = ?)`, [id]);
+  await consultar(`DELETE FROM tarefas WHERE lead_id = ? OR negocio_id IN (SELECT id FROM negocios WHERE lead_id = ?)`, [id, id]);
   await consultar(`DELETE FROM mensagens_whatsapp WHERE lead_id = ?`, [id]);
   await consultar(`DELETE FROM negocios WHERE lead_id = ?`, [id]); // propostas e reuniões vão junto (cascade)
   await consultar(`DELETE FROM leads WHERE id = ?`, [id]);
@@ -257,7 +257,7 @@ export async function juntarLeads(manterId: number, corpo: unknown) {
   }
   if (sets.length) await consultar(`UPDATE leads SET ${sets.join(", ")} WHERE id = ?`, [...valores, manterId]);
 
-  for (const tabela of ["negocios", "mensagens_whatsapp", "licencas", "campanha_envios"]) {
+  for (const tabela of ["negocios", "mensagens_whatsapp", "licencas", "campanha_envios", "tarefas", "campanha_email_envios"]) {
     await consultar(`UPDATE ${tabela} SET lead_id = ? WHERE lead_id = ?`, [manterId, removerId]);
   }
   await consultar(`DELETE FROM leads WHERE id = ?`, [removerId]);

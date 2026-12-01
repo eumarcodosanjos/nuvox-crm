@@ -394,7 +394,7 @@ export async function criarCampanha(corpo: unknown) {
   if (ids.length > MAX_DESTINATARIOS) throw new ErroEmail(`No máximo ${MAX_DESTINATARIOS} leads por campanha.`);
 
   const leads = await consultar<{ id: number; nome: string; email: string | null }>(
-    `SELECT id, nome, email FROM leads WHERE id IN (SELECT value FROM json_each(?))`,
+    `SELECT id, nome, email FROM leads WHERE id IN (SELECT value FROM json_each(?)) AND (aceita_marketing IS NULL OR aceita_marketing <> 0)`,
     [JSON.stringify(ids)],
   );
   const bloqueados = new Set(
