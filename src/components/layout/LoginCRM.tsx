@@ -8,7 +8,11 @@ export function LoginCRM({ children }: { children: ReactNode }) {
     enabled: import.meta.env.PROD,
     retry: false,
     queryFn: async () => {
-      const resposta = await fetch("/api/auth/session", { cache: "no-store" });
+      const resposta = await fetch("/api/auth/session", { cache: "no-store", redirect: "manual" });
+      if (resposta.type === "opaqueredirect") {
+        window.location.href = "/api/auth/login"; // sessão do Access vencida
+        return false;
+      }
       if (resposta.status === 401) return false;
       if (resposta.status !== 204) throw new Error("Login indisponível.");
       return true;

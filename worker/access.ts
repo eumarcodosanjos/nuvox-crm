@@ -6,7 +6,7 @@
  *
  * Variáveis do Worker (não são segredo):
  *   ACCESS_TEAM_DOMAIN   https://eumarcodosanjos.cloudflareaccess.com
- *   ACCESS_AUD           AUD da aplicação do CRM no Access
+ *   ACCESS_AUD           AUD das aplicações do CRM no Access (mais de uma: separe por vírgula)
  *   ALLOWED_EMAILS       e-mails de pessoas, separados por vírgula
  *   CENTRAL_TOKEN_ID     Client ID do Service Token "Central Nuvox" (o Client Secret fica só no Access e na Central)
  */
@@ -50,8 +50,8 @@ export function accessConfigurado(env: Record<string, unknown>) {
 /** Confere o token do Access. Devolve o e-mail (pessoa) ou o Client ID (Service Token). */
 export async function verificarAccess(req: Request, env: Record<string, unknown>): Promise<Resultado> {
   const time = dominio(env.ACCESS_TEAM_DOMAIN);
-  const aud = typeof env.ACCESS_AUD === "string" ? env.ACCESS_AUD.trim() : "";
-  if (!time || !aud) return { ok: false, status: 503, motivo: "Login (Cloudflare Access) ainda não configurado." };
+  const audsPermitidos = (typeof env.ACCESS_AUD === "string" ? env.ACCESS_AUD : "").split(",").map((a) => a.trim()).filter(Boolean);
+  if (!time || !audsPermitidos.length) return { ok: false, status: 503, motivo: "Login (Cloudflare Access) ainda não configurado." };
 
   const token = req.headers.get("Cf-Access-Jwt-Assertion");
   if (!token) return { ok: false, status: 401, motivo: "Faça login pelo Cloudflare Access." };
@@ -78,7 +78,7 @@ export async function verificarAccess(req: Request, env: Record<string, unknown>
 
   const agora = Math.floor(Date.now() / 1000);
   const auds = Array.isArray(dados.aud) ? dados.aud : [dados.aud];
-  if (!auds.includes(aud)) return { ok: false, status: 403, motivo: "Token de outra aplicação." };
+  if (!auds.some((a) => typeof a === "string" && audsPermitidos.includes(a))) return { ok: false, status: 403, motivo: "Token de outra aplicação." };
   if (dados.iss !== time) return { ok: false, status: 403, motivo: "Emissor inválido." };
   if (typeof dados.exp !== "number" || dados.exp < agora) return { ok: false, status: 401, motivo: "Sessão expirada." };
   if (typeof dados.nbf === "number" && dados.nbf > agora + 60) return { ok: false, status: 401, motivo: "Token ainda não válido." };

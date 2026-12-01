@@ -1,12 +1,24 @@
 /**
- * API do Nuvox CRM como Cloudflare Worker.
- * O D1 chega pelo binding `DB` (sem token nenhum).
- * A Vercel serve o site e repassa /api/* para cá (veja vercel.json).
+ * Nuvox CRM como Cloudflare Worker: serve o site (static assets) e a API.
+ * O D1 chega pelo binding `DB` e os arquivos do site pelo binding `ASSETS`.
+ *
+ * Login:
+ *  - Com ACCESS_TEAM_DOMAIN + ACCESS_AUD configurados: Cloudflare Access na frente de tudo,
+ *    e o Worker confere o token (Cf-Access-Jwt-Assertion) em toda requisição — site e API.
+ *  - Sem eles (modo antigo, enquanto a migração não termina): login OIDC próprio (worker/auth.ts).
+ *
+ * Rotas públicas, cada uma com a própria verificação (precisam de "Bypass" no Access):
+ *   /api/whatsapp/webhook      Meta — assinatura X-Hub-Signature-256 (e token no GET de verificação)
+ *   /api/email/descadastro     link assinado (HMAC) que vai nos e-mails
+ *   /api/integracoes/kime/*    token HMAC da Kime
+ * Rotas da Central (/api/integracoes/central/*): somente o Service Token "Central Nuvox".
  */
 import { definirAmbiente } from "../server/config.js";
 import { tratar } from "../server/rotas.js";
 import { autorizarCRM } from "./auth.js";
-import { verificarAccess } from "./access.js";
+import { accessConfigurado, verificarAccess } from "./access.js";
+
+type Ambiente = Record<string, unknown> & { ASSETS?: { fetch: (r: Request) => Promise<Response> } };
 
 function negar(status: number, motivo: string) {
   return new Response(JSON.stringify({ erro: motivo }), {
@@ -15,15 +27,37 @@ function negar(status: number, motivo: string) {
   });
 }
 
+const publica = (rota: string) =>
+  rota === "/api/whatsapp/webhook" || rota === "/api/email/descadastro" || rota.startsWith("/api/integracoes/kime/");
+
+function paginaSemAcesso(status: number) {
+  return new Response(
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nuvox CRM</title>
+<body style="margin:0;background:#0A0A0A;color:#F2F2F0;font:16px Inter,Arial,sans-serif;display:grid;place-items:center;min-height:100vh">
+<p>${status === 403 ? "Esta conta não tem acesso ao Nuvox CRM." : 'Sessão expirada. <a style="color:#D4FF3D" href="/">Entrar de novo</a>'}</p>`,
+    { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } },
+  );
+}
+
 export default {
-  async fetch(request: Request, env: Record<string, unknown>): Promise<Response> {
+  async fetch(request: Request, env: Ambiente): Promise<Response> {
     definirAmbiente(env);
-    const { pathname } = new URL(request.url);
-    if (pathname !== "/api" && !pathname.startsWith("/api/")) {
+    const url = new URL(request.url);
+    const comAccess = accessConfigurado(env);
+
+    // ── Site ──
+    if (url.pathname !== "/api" && !url.pathname.startsWith("/api/")) {
+      if (comAccess) {
+        const acesso = await verificarAccess(request, env);
+        if (!acesso.ok || !acesso.email) return paginaSemAcesso(acesso.ok ? 403 : acesso.status === 403 ? 403 : 401);
+      }
+      if (env.ASSETS) return env.ASSETS.fetch(request);
       return new Response("Nuvox CRM API", { status: 404 });
     }
-    const rota = pathname.replace(/^\/api\/+/, "/api/").replace(/\/+$/, "");
-    // Central Nuvox: só o Service Token "Central Nuvox" (via Cloudflare Access), e só nestas rotas.
+
+    const rota = url.pathname.replace(/^\/api\/+/, "/api/").replace(/\/+$/, "");
+
+    // ── Central Nuvox: só o Service Token "Central Nuvox", e só nestas rotas ──
     if (rota.startsWith("/api/integracoes/central/")) {
       const acesso = await verificarAccess(request, env);
       const idCentral = typeof env.CENTRAL_TOKEN_ID === "string" ? env.CENTRAL_TOKEN_ID.trim() : "";
@@ -31,12 +65,26 @@ export default {
       if (!idCentral || acesso.servico !== idCentral) return negar(403, "Somente o token da Central Nuvox usa estas rotas.");
       return tratar(request);
     }
-    // Rotas públicas (cada uma com a própria verificação): webhook da Meta (assinatura X-Hub-Signature-256),
-    // integração Kime (token HMAC) e o link de descadastro dos e-mails (link assinado).
-    if (rota !== "/api/whatsapp/webhook" && rota !== "/api/email/descadastro" && !rota.startsWith("/api/integracoes/kime/")) {
+
+    if (publica(rota)) return tratar(request);
+
+    // ── API privada ──
+    if (!comAccess) {
       const negada = await autorizarCRM(request, env, rota);
       if (negada) return negada;
+      return tratar(request);
     }
+
+    // Com Access: login é o do Access; estas rotas só existem para a tela de login antiga.
+    if (rota === "/api/auth/login") return Response.redirect(`${url.origin}/`, 302);
+    if (rota === "/api/auth/logout") return Response.redirect(`${url.origin}/cdn-cgi/access/logout`, 302);
+    const acesso = await verificarAccess(request, env);
+    if (!acesso.ok) return negar(acesso.status, acesso.motivo);
+    if (!acesso.email) return negar(403, "Este acesso não pode usar o CRM."); // Service Token fora das rotas da Central
+    if (!["GET", "HEAD"].includes(request.method) && request.headers.get("Origin") !== url.origin) {
+      return negar(403, "Origem da solicitação inválida.");
+    }
+    if (rota === "/api/auth/session") return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
     return tratar(request);
   },
 };

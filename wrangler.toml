@@ -1,7 +1,7 @@
-# API do Nuvox CRM (Cloudflare Worker) + banco D1.
-#   Deploy:      npx wrangler deploy
+# Nuvox CRM (Cloudflare Worker): site (static assets) + API + banco D1.
+#   Deploy:      npx wrangler deploy   (roda "npm run build" antes, veja [build])
 #   Migrations:  npx wrangler d1 migrations apply nuvox-crm --remote
-# O site (React) fica na Vercel, que repassa /api/* para este Worker (vercel.json).
+# Login: Cloudflare Access na frente de tudo; o Worker confere o token (worker/access.ts).
 name = "nuvox-crm"
 main = "worker/index.ts"
 compatibility_date = "2026-11-01"
@@ -11,6 +11,17 @@ preview_urls = false
 # Não apaga as variáveis criadas no painel da Cloudflare a cada publicação
 # (sem isto, todo deploy remove as do tipo "Texto"; os "Segredos" nunca são apagados).
 keep_vars = true
+
+[build]
+command = "npm run build"
+
+# O site sai do próprio Worker. run_worker_first: toda requisição passa pelo Worker,
+# que confere o login do Access antes de entregar a página (não só a API).
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = true
 
 # Roda o Worker perto do banco (D1 fica no leste dos EUA), não perto do usuário:
 # várias consultas por tela ficam rápidas.
