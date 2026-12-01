@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Check, Copy, MailCheck, MailX, Plus, RotateCcw, Search, Send, Settings, TriangleAlert } from "lucide-react";
@@ -176,6 +176,15 @@ function PainelConfig({ aberto, aoMudar }: { aberto: boolean; aoMudar: (v: boole
   );
   const [copiado, setCopiado] = useState<string | null>(null);
 
+  // O painel abre pelo botão (não pelo onOpenChange): carrega o remetente salvo ao abrir.
+  const remNome = s?.remetente?.nome;
+  const remEmail = s?.remetente?.email;
+  useEffect(() => {
+    if (!aberto) return;
+    setNome(remNome ?? "");
+    setEmail(remEmail ?? "");
+  }, [aberto, remNome, remEmail]);
+
   async function copiar(texto: string) {
     try {
       await navigator.clipboard.writeText(texto);
@@ -190,10 +199,6 @@ function PainelConfig({ aberto, aoMudar }: { aberto: boolean; aoMudar: (v: boole
     <Dialog
       open={aberto}
       onOpenChange={(v) => {
-        if (v && s?.remetente) {
-          setNome(s.remetente.nome);
-          setEmail(s.remetente.email);
-        }
         acao.reset();
         aoMudar(v);
       }}

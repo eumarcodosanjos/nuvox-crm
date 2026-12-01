@@ -41,7 +41,7 @@ function cliente(): AwsClient {
 }
 
 /** Chamada à API v2 do SES. Devolve o JSON ou lança ErroEmail com a mensagem da AWS. */
-async function ses<T>(metodo: "GET" | "POST" | "PUT", caminho: string, corpo?: unknown): Promise<T> {
+async function ses<T>(metodo: "GET" | "POST", caminho: string, corpo?: unknown): Promise<T> {
   const r = await cliente().fetch(`https://email.${regiao()}.amazonaws.com/v2/email/${caminho}`, {
     method: metodo,
     headers: corpo ? { "content-type": "application/json" } : undefined,
@@ -204,7 +204,8 @@ export async function pedirProducao(corpo: unknown) {
   if (!/^https?:\/\/\S+\.\S+/.test(site)) throw new ErroEmail("Informe o site da empresa (https://…).");
   if (descricao.length < 100) throw new ErroEmail("Explique um pouco mais como os e-mails serão usados (a AWS lê essa descrição).");
   const rem = await remetente();
-  await ses("PUT", "account/details", {
+  // PutAccountDetails é POST /v2/email/account/details (PUT devolve UnknownOperationException).
+  await ses("POST", "account/details", {
     MailType: "MARKETING",
     WebsiteURL: site,
     ContactLanguage: "EN",
