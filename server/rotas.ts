@@ -119,6 +119,10 @@ export async function tratar(req: Request): Promise<Response> {
     if (rota === "email/remetente" && req.method === "PUT") return json(await email.definirRemetente(await req.json().catch(() => null)));
     if (rota === "email/dominio" && req.method === "POST") return json(await email.cadastrarDominio());
     if (rota === "email/producao" && req.method === "POST") return json(await email.pedirProducao(await req.json().catch(() => null)));
+    if (rota === "email/marcas" && req.method === "GET") return json(await email.listarMarcas());
+    const marca = rota.match(/^email\/marcas\/(\d+|nuvox)$/);
+    if (marca && req.method === "PUT") return json(await email.salvarMarca(marca[1]!, await req.json().catch(() => null)));
+    if (rota === "email/previa" && req.method === "POST") return json(await email.previa(await req.json().catch(() => null)));
     if (rota === "email/teste" && req.method === "POST") return json(await email.enviarTeste(await req.json().catch(() => null)));
     if (rota === "email/campanhas" && req.method === "GET") return json(await email.listarCampanhas());
     if (rota === "email/campanhas" && req.method === "POST") return json(await email.criarCampanha(await req.json().catch(() => null)), 201);

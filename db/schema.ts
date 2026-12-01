@@ -336,6 +336,11 @@ export const campanhasEmail = sqliteTable("campanhas_email", {
   nome: text("nome").notNull(),
   assunto: text("assunto").notNull(),
   corpo: text("corpo").notNull(),
+  /** Visual com a marca: id do produto ou "nuvox" (null = sem marca). */
+  marca: text("marca"),
+  /** Botão de ação no fim do e-mail (ex.: "Falar no WhatsApp" + link wa.me). */
+  botao_texto: text("botao_texto"),
+  botao_link: text("botao_link"),
   criada_em: text("criada_em").notNull().default(agora),
 });
 

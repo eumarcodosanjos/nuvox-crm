@@ -306,6 +306,7 @@ function textoParaHtml(texto: string) {
     .split(/\n{2,}/)
     .map((p) => {
       const linhas = escapar(p.trim())
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
         .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" style="color:#534AB7">$1</a>')
         .replace(/\n/g, "<br>");
       return `<p style="margin:0 0 16px">${linhas}</p>`;
@@ -337,38 +338,260 @@ function htmlParaTexto(html: string) {
     .trim();
 }
 
-export async function montar(assunto: string, corpo: string, d: Dest, rem: Remetente) {
+/* ── Marcas (logo de cada produto nos e-mails) ─────────────────── */
+
+type Marca = { mime: string; dados: string; fundo: "escuro" | "claro" };
+type InfoMarca = { chave: string; nome: string; cor: string; marca: Marca | null };
+export type Visual = { marca: string | null; botaoTexto: string | null; botaoLink: string | null };
+type Anexo = { cid: string; mime: string; dados: string; nome: string };
+
+const MIMES_LOGO = ["image/png", "image/jpeg", "image/gif"];
+const CID_LOGO = "logo@nuvox";
+
+async function lerMarca(chave: string): Promise<Marca | null> {
+  const v = await lerConfig(`email_marca:${chave}`);
+  if (!v) return null;
+  try {
+    const m = JSON.parse(v) as Marca;
+    return m.dados && MIMES_LOGO.includes(m.mime) ? m : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Nome e cor da marca: um produto (pelo id) ou a Nuvox. */
+async function infoMarca(chave: string | null): Promise<InfoMarca | null> {
+  if (!chave) return null;
+  if (chave === "nuvox") return { chave, nome: "Nuvox", cor: "#D4FF3D", marca: await lerMarca(chave) };
+  if (!/^\d+$/.test(chave)) return null;
+  const [p] = await consultar<{ nome: string; cor: string }>(`SELECT nome, cor FROM produtos WHERE id = ?`, [Number(chave)]);
+  if (!p) return null;
+  return { chave, nome: p.nome.replace(/^Nuvox Federações$/, "Nuvox Sistemas"), cor: p.cor, marca: await lerMarca(chave) };
+}
+
+export async function listarMarcas() {
+  const produtos = await consultar<{ id: number }>(`SELECT id FROM produtos ORDER BY id`);
+  const chaves = [...produtos.map((p) => String(p.id)), "nuvox"];
+  const lista = await Promise.all(chaves.map((c) => infoMarca(c)));
+  return lista
+    .filter((m): m is InfoMarca => !!m)
+    .map((m) => ({ chave: m.chave, nome: m.nome, cor: m.cor, fundo: m.marca?.fundo ?? "escuro", logo: m.marca ? `data:${m.marca.mime};base64,${m.marca.dados}` : null }));
+}
+
+export async function salvarMarca(chave: string, corpo: unknown) {
+  const info = await infoMarca(chave);
+  if (!info) throw new ErroEmail("Marca desconhecida.", 404);
+  const c = (corpo ?? {}) as { mime?: unknown; dados?: unknown; fundo?: unknown };
+  const fundo = c.fundo === "claro" ? "claro" : "escuro";
+  if (c.dados == null && info.marca) {
+    // Só trocar o fundo da faixa.
+    await gravarConfig(`email_marca:${chave}`, JSON.stringify({ ...info.marca, fundo }));
+    return { ok: true };
+  }
+  const mime = typeof c.mime === "string" ? c.mime : "";
+  const dados = typeof c.dados === "string" ? c.dados.replace(/^data:[^,]+,/, "").replace(/\s+/g, "") : "";
+  if (!MIMES_LOGO.includes(mime)) throw new ErroEmail("Use PNG, JPG ou GIF (os e-mails não mostram SVG nem WebP).");
+  if (!/^[A-Za-z0-9+/]+=*$/.test(dados)) throw new ErroEmail("Arquivo inválido.");
+  if ((dados.length * 3) / 4 > 300 * 1024) throw new ErroEmail("Logo grande demais: até 300 KB.");
+  await gravarConfig(`email_marca:${chave}`, JSON.stringify({ mime, dados, fundo }));
+  return { ok: true };
+}
+
+export function validarVisual(c: { marca?: unknown; botaoTexto?: unknown; botaoLink?: unknown }): Visual {
+  const marca = typeof c.marca === "string" && (c.marca === "nuvox" || /^\d+$/.test(c.marca)) ? c.marca : null;
+  const botaoTexto = typeof c.botaoTexto === "string" && c.botaoTexto.trim() ? c.botaoTexto.trim().slice(0, 40) : null;
+  const botaoLink = typeof c.botaoLink === "string" && c.botaoLink.trim() ? c.botaoLink.trim().slice(0, 1000) : null;
+  if (botaoTexto && !botaoLink) throw new ErroEmail("Informe o link do botão.");
+  if (botaoLink && !/^https:\/\/[^\s"<>]+$/i.test(botaoLink)) throw new ErroEmail("O link do botão precisa começar com https://");
+  return { marca, botaoTexto: botaoLink ? (botaoTexto ?? "Saiba mais") : null, botaoLink };
+}
+
+/** Imagem da logo no e-mail (cid: no envio; data: na prévia). */
+function imgLogo(info: InfoMarca, origem: string, altura = 36) {
+  return `<img src="${origem}" alt="${escapar(info.nome)}" height="${altura}" style="display:block;height:${altura}px;width:auto;max-width:260px;border:0;outline:none;text-decoration:none">`;
+}
+
+/**
+ * Modelo com a marca, feito para os programas de e-mail: tabelas, cores no próprio elemento
+ * (o Gmail descarta o CSS do <head> e o fundo do <body>), largura de 600px e fonte segura.
+ */
+function modeloMarca(info: InfoMarca, conteudoHtml: string, visual: Visual, logo: string | null, rodape: string) {
+  const escuro = (info.marca?.fundo ?? "escuro") === "escuro";
+  const faixa = escuro ? "#0A0A0A" : "#FFFFFF";
+  const topo = logo
+    ? logo
+    : `<span style="font-family:Arial,Helvetica,sans-serif;font-size:20px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:${escuro ? "#FFFFFF" : "#0A0A0A"}">${escapar(info.nome)}</span>`;
+  const botao =
+    visual.botaoTexto && visual.botaoLink
+      ? `<tr><td bgcolor="#FFFFFF" style="background:#FFFFFF;padding:8px 32px 36px"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#D4FF3D" style="background:#D4FF3D"><a href="${escapar(visual.botaoLink)}" style="display:inline-block;padding:14px 26px;font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:bold;color:#0A0A0A;text-decoration:none">${escapar(visual.botaoTexto)}</a></td></tr></table></td></tr>`
+      : `<tr><td bgcolor="#FFFFFF" style="background:#FFFFFF;height:24px;line-height:24px;font-size:0">&nbsp;</td></tr>`;
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>${escapar(info.nome)}</title></head>
+<body style="margin:0;padding:0;background:#F2F2F0">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F2F2F0" style="background:#F2F2F0"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px">
+<tr><td bgcolor="${faixa}" style="background:${faixa};padding:24px 32px">${topo}</td></tr>
+<tr><td bgcolor="${info.cor}" style="background:${info.cor};height:4px;line-height:4px;font-size:0">&nbsp;</td></tr>
+<tr><td bgcolor="#FFFFFF" style="background:#FFFFFF;padding:32px 32px 8px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.6;color:#141414">${conteudoHtml}</td></tr>
+${botao}
+</table>
+${rodape}
+</td></tr></table></body></html>`;
+}
+
+/* ── Envio com a logo embutida (MIME) ──────────────────────────── */
+
+function base64Utf8(texto: string) {
+  const bytes = encoder.encode(texto);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+const linhas76 = (b64: string) => b64.replace(/.{1,76}/g, "$&\r\n").trimEnd();
+
+/** Cabeçalho com acentos em "encoded words" de até ~45 bytes (limite de 75 caracteres cada). */
+function cabecalhoUtf8(valor: string) {
+  const limpo = valor.replace(/[\r\n]+/g, " ");
+  if (/^[\x20-\x7e]*$/.test(limpo)) return limpo;
+  const partes: string[] = [];
+  let atual = "";
+  for (const ch of limpo) {
+    if (encoder.encode(atual + ch).length > 45) {
+      partes.push(atual);
+      atual = "";
+    }
+    atual += ch;
+  }
+  if (atual) partes.push(atual);
+  return partes.map((p) => `=?UTF-8?B?${base64Utf8(p)}?=`).join("\r\n ");
+}
+
+function mimeComAnexos(o: { de: Remetente; para: string; assunto: string; texto: string; html: string; link: string; anexos: Anexo[] }) {
+  const A = `alt_${crypto.randomUUID()}`;
+  const R = `rel_${crypto.randomUUID()}`;
+  const l = [
+    `From: ${/^[\x20-\x7e]*$/.test(o.de.nome) ? `"${o.de.nome.replace(/["\\]/g, "")}"` : cabecalhoUtf8(o.de.nome)} <${o.de.email}>`,
+    `To: <${o.para}>`,
+    `Reply-To: <${o.de.email}>`,
+    `Subject: ${cabecalhoUtf8(o.assunto)}`,
+    "MIME-Version: 1.0",
+    `List-Unsubscribe: <${o.link}>`,
+    "List-Unsubscribe-Post: List-Unsubscribe=One-Click",
+    `Content-Type: multipart/alternative; boundary="${A}"`,
+    "",
+    `--${A}`,
+    "Content-Type: text/plain; charset=UTF-8",
+    "Content-Transfer-Encoding: base64",
+    "",
+    linhas76(base64Utf8(o.texto)),
+    `--${A}`,
+    `Content-Type: multipart/related; boundary="${R}"`,
+    "",
+    `--${R}`,
+    "Content-Type: text/html; charset=UTF-8",
+    "Content-Transfer-Encoding: base64",
+    "",
+    linhas76(base64Utf8(o.html)),
+  ];
+  for (const a of o.anexos) {
+    l.push(
+      `--${R}`,
+      `Content-Type: ${a.mime}; name="${a.nome}"`,
+      "Content-Transfer-Encoding: base64",
+      `Content-ID: <${a.cid}>`,
+      `Content-Disposition: inline; filename="${a.nome}"`,
+      "",
+      linhas76(a.dados),
+    );
+  }
+  l.push(`--${R}--`, `--${A}--`, "");
+  return l.join("\r\n");
+}
+
+export async function montar(assunto: string, corpo: string, d: Dest, rem: Remetente, visual: Visual = { marca: null, botaoTexto: null, botaoLink: null }, previa = false) {
   const link = await linkDescadastro(d.email);
+  const info = await infoMarca(visual.marca);
+  const anexos: Anexo[] = [];
+  // Logo: na prévia vai como data: (o navegador mostra); no envio, embutida no e-mail (cid:), sem depender de site.
+  const logo = info?.marca
+    ? imgLogo(info, previa ? `data:${info.marca.mime};base64,${info.marca.dados}` : `cid:${CID_LOGO}`)
+    : null;
+  const usarLogo = () => {
+    if (info?.marca && !previa && !anexos.length) {
+      anexos.push({ cid: CID_LOGO, mime: info.marca.mime, dados: info.marca.dados, nome: `logo.${info.marca.mime.split("/")[1]}` });
+    }
+  };
+  const rodape = `<p style="max-width:560px;margin:16px auto;padding:0 12px;font:12px/1.5 Arial,Helvetica,sans-serif;color:#8a8a85;text-align:center">${escapar(rem.nome)} · Nuvox<br>Não quer mais receber nossos e-mails? <a href="${link}" style="color:#8a8a85">Descadastrar</a></p>`;
+  const rodapeTexto = `\n\n—\n${rem.nome} · Nuvox\nNão quer mais receber? ${link}`;
+
   if (ehHtml(corpo)) {
-    // HTML pronto: vai como está (com as variáveis preenchidas) e ganha o rodapé de descadastro antes do </body>.
-    const rodape = `<p style="max-width:560px;margin:16px auto;padding:0 12px;font:12px/1.5 Arial,Helvetica,sans-serif;color:#8a8a85;text-align:center">${escapar(rem.nome)} · Nuvox<br>Não quer mais receber nossos e-mails? <a href="${link}" style="color:#8a8a85">Descadastrar</a></p>`;
-    const preenchido = preencher(corpo, d, true);
+    // HTML pronto: vai como está; {logo} vira a logo da marca escolhida; descadastro antes do </body>.
+    let preenchido = preencher(corpo, d, true);
+    if (/\{logo\}/i.test(preenchido)) {
+      preenchido = preenchido.replace(/\{logo\}/gi, logo ?? "");
+      if (logo) usarLogo();
+    }
     const html = /<\/body>/i.test(preenchido) ? preenchido.replace(/<\/body>/i, `${rodape}</body>`) : `${preenchido}${rodape}`;
+    return { assunto: preencher(assunto, d), texto: `${htmlParaTexto(preencher(corpo, d))}${rodapeTexto}`, html, link, anexos };
+  }
+
+  const texto = preencher(corpo, d);
+  const textoPuro = texto.replace(/\*\*(.+?)\*\*/g, "$1");
+  const botaoTexto = visual.botaoTexto && visual.botaoLink ? `\n\n${visual.botaoTexto}: ${visual.botaoLink}` : "";
+  if (info) {
+    if (logo) usarLogo();
     return {
       assunto: preencher(assunto, d),
-      texto: `${htmlParaTexto(preencher(corpo, d))}\n\n—\n${rem.nome} · Nuvox\nNão quer mais receber? ${link}`,
-      html,
+      texto: `${textoPuro}${botaoTexto}${rodapeTexto}`,
+      html: modeloMarca(info, textoParaHtml(texto), visual, logo, rodape),
       link,
+      anexos,
     };
   }
-  const texto = preencher(corpo, d);
   const html = `<!doctype html><html lang="pt-BR"><body style="margin:0;padding:24px 12px;background:#F2F2F0">
 <div style="max-width:560px;margin:0 auto;background:#FFFFFF;padding:28px 24px;font:16px/1.55 Arial,Helvetica,sans-serif;color:#141414">
 ${textoParaHtml(texto)}
 </div>
-<p style="max-width:560px;margin:16px auto 0;font:12px/1.5 Arial,Helvetica,sans-serif;color:#6b6b66;text-align:center">
-${escapar(rem.nome)} · Nuvox<br>Não quer mais receber nossos e-mails? <a href="${link}" style="color:#6b6b66">Descadastrar</a>
-</p></body></html>`;
-  return {
-    assunto: preencher(assunto, d),
-    texto: `${texto}\n\n—\n${rem.nome} · Nuvox\nNão quer mais receber? ${link}`,
-    html,
-    link,
-  };
+${rodape}</body></html>`;
+  return { assunto: preencher(assunto, d), texto: `${textoPuro}${botaoTexto}${rodapeTexto}`, html, link, anexos };
 }
 
-async function enviarUm(d: Dest, assunto: string, corpo: string, rem: Remetente): Promise<string> {
-  const m = await montar(assunto, corpo, d, rem);
+/** Prévia do e-mail (logo como data:), para a tela da campanha. */
+export async function previa(corpo: unknown) {
+  const c = (corpo ?? {}) as { assunto?: unknown; corpo?: unknown; leadId?: unknown; marca?: unknown; botaoTexto?: unknown; botaoLink?: unknown };
+  const assunto = typeof c.assunto === "string" ? c.assunto : "";
+  const texto = typeof c.corpo === "string" ? c.corpo.slice(0, 200000) : "";
+  const visual = validarVisual(c);
+  const rem = (await remetente()) ?? { nome: "Nuvox", email: "atendimento@nuvoxdigital.com.br" };
+  const exemplo = await leadExemplo(c.leadId);
+  const m = await montar(assunto, texto, { ...exemplo, email: "exemplo@nuvox" }, rem, visual, true);
+  return { assunto: m.assunto, html: m.html };
+}
+
+async function leadExemplo(leadId: unknown): Promise<Omit<Dest, "email">> {
+  const id = Number(leadId);
+  const [l] = Number.isInteger(id) && id > 0
+    ? await consultar<Omit<Dest, "email">>(
+        `SELECT l.nome, l.organizacao, pr.nome AS produto FROM leads l
+           LEFT JOIN negocios n ON n.id = (SELECT id FROM negocios WHERE lead_id = l.id ORDER BY created_at DESC, id DESC LIMIT 1)
+           LEFT JOIN produtos pr ON pr.id = n.produto_id WHERE l.id = ?`,
+        [id],
+      )
+    : [];
+  return l ?? { nome: "Marco Anjos", organizacao: "Dojo Exemplo", produto: null };
+}
+
+async function enviarUm(d: Dest, assunto: string, corpo: string, rem: Remetente, visual?: Visual): Promise<string> {
+  const m = await montar(assunto, corpo, d, rem, visual);
+  if (m.anexos.length) {
+    // Com a logo embutida: e-mail montado por inteiro (MIME) e enviado "raw".
+    const bruto = mimeComAnexos({ de: rem, para: d.email, assunto: m.assunto.slice(0, 200), texto: m.texto, html: m.html, link: m.link, anexos: m.anexos });
+    const r = await ses<{ MessageId?: string }>("POST", "outbound-emails", {
+      FromEmailAddress: `"${rem.nome}" <${rem.email}>`,
+      Destination: { ToAddresses: [d.email] },
+      Content: { Raw: { Data: base64Utf8(bruto) } },
+    });
+    return r.MessageId ?? "";
+  }
   const r = await ses<{ MessageId?: string }>("POST", "outbound-emails", {
     FromEmailAddress: `"${rem.nome}" <${rem.email}>`,
     Destination: { ToAddresses: [d.email] },
@@ -403,8 +626,9 @@ function validarMensagem(c: { assunto?: unknown; corpo?: unknown }) {
 
 /** Envio de teste para um endereço (com os dados de um lead de exemplo, se informado). */
 export async function enviarTeste(corpo: unknown) {
-  const c = (corpo ?? {}) as { assunto?: unknown; corpo?: unknown; para?: unknown; leadId?: unknown };
+  const c = (corpo ?? {}) as { assunto?: unknown; corpo?: unknown; para?: unknown; leadId?: unknown; marca?: unknown; botaoTexto?: unknown; botaoLink?: unknown };
   const { assunto, corpo: texto } = validarMensagem(c);
+  const visual = validarVisual(c);
   const para = typeof c.para === "string" ? normalizar(c.para) : "";
   if (!EMAIL_VALIDO.test(para)) throw new ErroEmail("E-mail de teste inválido.");
   const rem = await remetenteObrigatorio();
@@ -416,17 +640,18 @@ export async function enviarTeste(corpo: unknown) {
         [Number(c.leadId)],
       )
     : [];
-  await enviarUm({ ...(exemplo ?? { nome: "Marco", organizacao: "Nuvox", produto: null }), email: para }, `[Teste] ${assunto}`, texto, rem);
+  await enviarUm({ ...(exemplo ?? { nome: "Marco", organizacao: "Nuvox", produto: null }), email: para }, `[Teste] ${assunto}`, texto, rem, visual);
   return { ok: true };
 }
 
 /* ── Campanhas ─────────────────────────────────────────────────── */
 
 export async function criarCampanha(corpo: unknown) {
-  const c = (corpo ?? {}) as { nome?: unknown; assunto?: unknown; corpo?: unknown; leadIds?: unknown };
+  const c = (corpo ?? {}) as { nome?: unknown; assunto?: unknown; corpo?: unknown; leadIds?: unknown; marca?: unknown; botaoTexto?: unknown; botaoLink?: unknown };
   const nome = typeof c.nome === "string" ? c.nome.trim().slice(0, 80) : "";
   if (!nome) throw new ErroEmail("Dê um nome para a campanha.");
   const { assunto, corpo: texto } = validarMensagem(c);
+  const visual = validarVisual(c);
   await remetenteObrigatorio();
   const ids = [...new Set((Array.isArray(c.leadIds) ? c.leadIds : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
   if (!ids.length) throw new ErroEmail("Escolha pelo menos um lead.");
@@ -452,8 +677,8 @@ export async function criarCampanha(corpo: unknown) {
   if (!porEmail.size) throw new ErroEmail("Nenhum dos leads escolhidos tem e-mail válido (ou todos se descadastraram).");
 
   const [nova] = await consultar<{ id: number }>(
-    `INSERT INTO campanhas_email (nome, assunto, corpo) VALUES (?, ?, ?) RETURNING id`,
-    [nome, assunto, texto],
+    `INSERT INTO campanhas_email (nome, assunto, corpo, marca, botao_texto, botao_link) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
+    [nome, assunto, texto, visual.marca, visual.botaoTexto, visual.botaoLink],
   );
   const linhas = [...porEmail.entries()];
   for (let i = 0; i < linhas.length; i += 20) {
@@ -467,9 +692,13 @@ export async function criarCampanha(corpo: unknown) {
 }
 
 export async function enviarLote(campanhaId: number) {
-  const [camp] = await consultar<{ assunto: string; corpo: string }>(`SELECT assunto, corpo FROM campanhas_email WHERE id = ?`, [campanhaId]);
+  const [camp] = await consultar<{ assunto: string; corpo: string; marca: string | null; botao_texto: string | null; botao_link: string | null }>(
+    `SELECT assunto, corpo, marca, botao_texto, botao_link FROM campanhas_email WHERE id = ?`,
+    [campanhaId],
+  );
   if (!camp) throw new ErroEmail("Campanha não encontrada.", 404);
   const rem = await remetenteObrigatorio();
+  const visual: Visual = { marca: camp.marca, botaoTexto: camp.botao_texto, botaoLink: camp.botao_link };
   const pendentes = await consultar<{ id: number; email: string; nome: string; organizacao: string | null; produto: string | null; bloqueado: number }>(
     `SELECT e.id, e.email, COALESCE(l.nome, e.nome) AS nome, l.organizacao, pr.nome AS produto,
             EXISTS (SELECT 1 FROM email_descadastros d WHERE d.email = e.email) AS bloqueado
@@ -490,7 +719,7 @@ export async function enviarLote(campanhaId: number) {
       continue;
     }
     try {
-      const messageId = await enviarUm(p, camp.assunto, camp.corpo, rem);
+      const messageId = await enviarUm(p, camp.assunto, camp.corpo, rem, visual);
       await consultar(
         `UPDATE campanha_email_envios SET status = 'enviado', message_id = ?, erro = NULL, enviado_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
         [messageId, p.id],
@@ -565,8 +794,8 @@ export async function listarCampanhas() {
 }
 
 export async function detalheCampanha(id: number) {
-  const [c] = await consultar<{ id: number; nome: string; assunto: string; corpo: string; criada_em: string }>(
-    `SELECT id, nome, assunto, corpo, criada_em FROM campanhas_email WHERE id = ?`,
+  const [c] = await consultar<{ id: number; nome: string; assunto: string; corpo: string; criada_em: string; marca: string | null; botao_texto: string | null; botao_link: string | null }>(
+    `SELECT id, nome, assunto, corpo, criada_em, marca, botao_texto, botao_link FROM campanhas_email WHERE id = ?`,
     [id],
   );
   if (!c) throw new ErroEmail("Campanha não encontrada.", 404);
@@ -576,6 +805,9 @@ export async function detalheCampanha(id: number) {
     nome: c.nome,
     assunto: c.assunto,
     corpo: c.corpo,
+    marca: c.marca,
+    botaoTexto: c.botao_texto,
+    botaoLink: c.botao_link,
     criadaEm: c.criada_em,
     ...resumo(lista),
     envios: lista.map((e) => ({

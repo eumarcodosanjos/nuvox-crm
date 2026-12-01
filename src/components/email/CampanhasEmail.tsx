@@ -46,7 +46,9 @@ type EnvioEmail = {
   produto: string | null;
   produtoCor: string | null;
 };
-type DetalheEmail = CampanhaEmail & { corpo: string; envios: EnvioEmail[] };
+type DetalheEmail = CampanhaEmail & { corpo: string; marca: string | null; botaoTexto: string | null; botaoLink: string | null; envios: EnvioEmail[] };
+type MarcaEmail = { chave: string; nome: string; cor: string; fundo: "escuro" | "claro"; logo: string | null };
+type VisualEmail = { marca: string; botaoTexto: string; botaoLink: string };
 
 const dataCurta = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 const campo = "min-h-11 w-full border border-borda bg-podio px-3 text-sm text-tatame placeholder:text-apoio focus:border-tatame focus:outline-none";
@@ -70,6 +72,40 @@ function PreviaHtml({ html, altura = 420 }: { html: string; altura?: number }) {
       className="w-full border border-borda bg-white"
     />
   );
+}
+
+function useMarcas() {
+  return useQuery({ queryKey: ["email", "marcas"], queryFn: () => api<MarcaEmail[]>("email/marcas"), staleTime: 5 * 60_000 });
+}
+
+/** Prévia montada pelo servidor (mesmo HTML que vai no envio, com a logo da marca). */
+function usePrevia(dados: { assunto: string; corpo: string; leadId?: number } & Partial<VisualEmail>, ativo: boolean) {
+  const [atrasado, setAtrasado] = useState(dados);
+  const chave = JSON.stringify(dados);
+  useEffect(() => {
+    const t = setTimeout(() => setAtrasado(JSON.parse(chave) as typeof dados), 500);
+    return () => clearTimeout(t);
+  }, [chave]);
+  return useQuery({
+    queryKey: ["email", "previa", atrasado],
+    queryFn: () => api<{ assunto: string; html: string }>("email/previa", { method: "POST", body: JSON.stringify(atrasado) }),
+    enabled: ativo && !!atrasado.corpo.trim(),
+    placeholderData: (anterior) => anterior,
+    staleTime: Infinity,
+    retry: false,
+  });
+}
+
+/** Link do WhatsApp da Nuvox com a mensagem pronta (conversa iniciada pelo lead = grátis). */
+function useLinkWhatsapp() {
+  const { data } = useQuery({
+    queryKey: ["whatsapp", "numero-publico"],
+    queryFn: () => api<{ telefone: string | null }>("whatsapp/numero-publico"),
+    staleTime: Infinity,
+    retry: false,
+  });
+  return (marca: string | null) =>
+    data?.telefone ? `https://wa.me/${data.telefone}?text=${encodeURIComponent(`Olá! Vim pelo e-mail${marca ? ` da ${marca}` : ""} e quero saber mais.`)}` : "";
 }
 
 function useStatusEmail() {
@@ -326,9 +362,112 @@ function PainelConfig({ aberto, aoMudar }: { aberto: boolean; aoMudar: (v: boole
               </form>
             )}
           </Passo>
+
+          <MarcasEmail />
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Lê a imagem escolhida como base64 (o servidor guarda e embute no e-mail). */
+function lerArquivo(arquivo: File) {
+  return new Promise<{ mime: string; dados: string }>((ok, falha) => {
+    const r = new FileReader();
+    r.onload = () => {
+      const url = String(r.result);
+      ok({ mime: arquivo.type, dados: url.slice(url.indexOf(",") + 1) });
+    };
+    r.onerror = () => falha(new Error("Não deu para ler o arquivo."));
+    r.readAsDataURL(arquivo);
+  });
+}
+
+function MarcasEmail() {
+  const qc = useQueryClient();
+  const { data: marcas, isPending } = useMarcas();
+  const [erro, setErro] = useState<string | null>(null);
+  const salvar = useMutation({
+    mutationFn: ({ chave, corpo }: { chave: string; corpo: unknown }) => api(`email/marcas/${chave}`, { method: "PUT", body: JSON.stringify(corpo) }),
+    onSuccess: () => {
+      setErro(null);
+      qc.invalidateQueries({ queryKey: ["email", "marcas"] });
+      qc.invalidateQueries({ queryKey: ["email", "previa"] });
+    },
+    onError: (e) => setErro(e.message),
+  });
+
+  async function trocar(m: MarcaEmail, arquivo: File | undefined) {
+    if (!arquivo) return;
+    if (!["image/png", "image/jpeg", "image/gif"].includes(arquivo.type)) return setErro("Use PNG, JPG ou GIF (os e-mails não mostram SVG nem WebP).");
+    if (arquivo.size > 300 * 1024) return setErro("Logo grande demais: até 300 KB.");
+    try {
+      salvar.mutate({ chave: m.chave, corpo: { ...(await lerArquivo(arquivo)), fundo: m.fundo } });
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não deu para ler o arquivo.");
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-3 border-t border-borda pt-5">
+      <div>
+        <p className="font-titulo text-[13px] text-tatame">Marcas dos e-mails</p>
+        <p className="mt-1 text-sm text-apoio">
+          A logo de cada produto fica guardada aqui e vai embutida no próprio e-mail (não depende de site). Use PNG com fundo transparente, de preferência larga (ex.: 900×180).
+        </p>
+      </div>
+      {isPending && <SkeletonLinhas linhas={3} altura="h-16" />}
+      {erro && (
+        <p role="alert" className="border-l-2 border-alerta px-3 text-sm text-alerta">
+          {erro}
+        </p>
+      )}
+      <ul className="flex flex-col gap-2">
+        {marcas?.map((m) => (
+          <li key={m.chave} className="flex flex-col gap-2 border border-borda p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2 text-sm font-semibold text-tatame">
+                <span aria-hidden className="size-2.5" style={{ background: m.cor }} />
+                {m.nome}
+              </span>
+              <span className={cn("text-[11px] font-semibold uppercase tracking-rotulo", m.logo ? "text-limao" : "text-alerta")}>{m.logo ? "Pronta" : "Sem logo"}</span>
+            </div>
+            <div className="flex h-16 items-center px-4" style={{ background: m.fundo === "claro" ? "#FFFFFF" : "#0A0A0A", borderBottom: `4px solid ${m.cor}` }}>
+              {m.logo ? (
+                <img src={m.logo} alt={`Logo ${m.nome}`} className="h-8 w-auto max-w-[240px] object-contain" />
+              ) : (
+                <span className={cn("font-titulo text-[14px]", m.fundo === "claro" ? "text-podio" : "text-tatame")}>{m.nome}</span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <label className={cn(botaoBorda, "cursor-pointer")}>
+                {m.logo ? "Trocar logo" : "Enviar logo"}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/gif"
+                  className="sr-only"
+                  disabled={salvar.isPending}
+                  onChange={(e) => {
+                    void trocar(m, e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              {m.logo && (
+                <button
+                  type="button"
+                  className={botaoBorda}
+                  disabled={salvar.isPending}
+                  onClick={() => salvar.mutate({ chave: m.chave, corpo: { fundo: m.fundo === "claro" ? "escuro" : "claro" } })}
+                >
+                  Faixa {m.fundo === "claro" ? "escura" : "clara"}
+                </button>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -397,6 +536,10 @@ function Detalhe({ id, aoVoltar }: { id: number; aoVoltar: () => void }) {
   const { data: c, isPending, isError, error, refetch } = useQuery({ queryKey: ["email", "campanhas", id], queryFn: () => api<DetalheEmail>(`email/campanhas/${id}`) });
   const [progresso, setProgresso] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  const previa = usePrevia(
+    { assunto: c?.assunto ?? "", corpo: c?.corpo ?? "", marca: c?.marca ?? "", botaoTexto: c?.botaoTexto ?? "", botaoLink: c?.botaoLink ?? "" },
+    !!c,
+  );
 
   if (isPending) return <SkeletonLinhas linhas={6} altura="h-12" />;
   if (isError) return <Erro mensagem={error.message} aoTentar={() => refetch()} />;
@@ -432,7 +575,11 @@ function Detalhe({ id, aoVoltar }: { id: number; aoVoltar: () => void }) {
           </p>
         </div>
       </div>
-      {ehHtml(c.corpo) ? <PreviaHtml html={c.corpo} /> : <p className="whitespace-pre-wrap border-l-2 border-borda px-3 text-sm text-apoio">{c.corpo}</p>}
+      {previa.data ? (
+        <PreviaHtml html={previa.data.html} altura={520} />
+      ) : (
+        <p className="whitespace-pre-wrap border-l-2 border-borda px-3 text-sm text-apoio">{c.corpo}</p>
+      )}
       <Numeros r={c} />
       {(progresso || erro) && (
         <p role={erro ? "alert" : "status"} className={cn("border-l-2 px-3 text-sm", erro ? "border-alerta text-alerta" : "border-limao text-tatame")}>
@@ -499,6 +646,28 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
   const [nome, setNome] = useState("");
   const [assunto, setAssunto] = useState("");
   const [corpo, setCorpo] = useState("Olá, {primeiro_nome}!\n\n");
+  const { data: marcas } = useMarcas();
+  const linkWhats = useLinkWhatsapp();
+  const [visual, setVisual] = useState<VisualEmail | null>(null);
+  // Começa com a primeira marca que já tem logo, e o botão de WhatsApp pronto.
+  useEffect(() => {
+    if (visual || !marcas) return;
+    const m = marcas.find((x) => x.logo) ?? null;
+    setVisual({ marca: m?.chave ?? "", botaoTexto: "Falar no WhatsApp", botaoLink: linkWhats(m?.nome ?? null) });
+  }, [marcas, visual, linkWhats]);
+  const v = visual ?? { marca: "", botaoTexto: "", botaoLink: "" };
+  const marcaAtual = marcas?.find((m) => m.chave === v.marca) ?? null;
+  // O número do WhatsApp chega depois: completa o link se ele ainda estiver vazio.
+  const linkPadrao = linkWhats(marcaAtual?.nome ?? null);
+  useEffect(() => {
+    if (visual && !visual.botaoLink && visual.botaoTexto === "Falar no WhatsApp" && linkPadrao) setVisual({ ...visual, botaoLink: linkPadrao });
+  }, [visual, linkPadrao]);
+  function trocarMarca(chave: string) {
+    const m = marcas?.find((x) => x.chave === chave) ?? null;
+    // Link do WhatsApp acompanha a marca; link próprio fica como está.
+    const link = !v.botaoLink || v.botaoLink.startsWith("https://wa.me/") ? linkWhats(m?.nome ?? null) : v.botaoLink;
+    setVisual({ ...v, marca: chave, botaoLink: link });
+  }
   const [teste, setTeste] = useState(status.data?.remetente?.email ?? "");
   const [msgTeste, setMsgTeste] = useState<string | null>(null);
   const [selecionados, setSelecionados] = useState<Set<number>>(() => new Set());
@@ -524,12 +693,17 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
   }, [comEmail, produtoId, etapa, uf, busca]);
   const todosMarcados = filtrados.length > 0 && filtrados.every((l) => selecionados.has(l.id));
   const enderecos = new Set(comEmail.filter((l) => selecionados.has(l.id)).map((l) => l.email!.trim().toLowerCase())).size;
-  const pronto1 = nome.trim() && assunto.trim() && corpo.trim();
+  const corpoHtml = ehHtml(corpo);
+  const pronto1 = nome.trim() && assunto.trim() && corpo.trim() && (corpoHtml || !v.botaoTexto.trim() || v.botaoLink.trim());
+  const comVisual = !!v.marca && !corpoHtml;
+  const previa = usePrevia({ assunto, corpo, leadId: [...selecionados][0], ...v }, passo === 1 && (comVisual || corpoHtml));
+  // HTML pronto não usa o botão nem a faixa da marca (só a {logo}, se tiver).
+  const dadosVisual = corpoHtml ? { marca: v.marca } : v;
 
   async function mandarTeste() {
     setMsgTeste(null);
     try {
-      await api("email/teste", { method: "POST", body: JSON.stringify({ assunto, corpo, para: teste, leadId: [...selecionados][0] }) });
+      await api("email/teste", { method: "POST", body: JSON.stringify({ assunto, corpo, para: teste, leadId: [...selecionados][0], ...dadosVisual }) });
       setMsgTeste(`Enviado para ${teste}. Confira a caixa de entrada (e o spam).`);
     } catch (e) {
       setMsgTeste(e instanceof Error ? e.message : "Não deu para enviar o teste.");
@@ -541,7 +715,7 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
     try {
       const nova = await api<{ id: number; destinatarios: number }>("email/campanhas", {
         method: "POST",
-        body: JSON.stringify({ nome, assunto, corpo, leadIds: [...selecionados] }),
+        body: JSON.stringify({ nome, assunto, corpo, leadIds: [...selecionados], ...dadosVisual }),
       });
       setProgresso(`0 de ${nova.destinatarios} enviados`);
       await enviarTudo(nova.id, (e, f, r) => setProgresso(`${e} de ${e + f + r} enviados${f ? ` · ${f} falharam` : ""}`));
@@ -577,13 +751,69 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
               <label className="flex flex-col gap-1.5">
                 <span className="rotulo">Texto</span>
                 <textarea className={cn(campo, "resize-y py-2.5")} rows={10} value={corpo} onChange={(e) => setCorpo(e.target.value)} />
-                {ehHtml(corpo) ? (
-                  <span className="text-xs text-limao">HTML reconhecido: vai como e-mail formatado (o rodapé de descadastro entra sozinho). Prévia abaixo.</span>
+                {corpoHtml ? (
+                  <span className="text-xs text-limao">
+                    HTML reconhecido: vai como está (o rodapé de descadastro entra sozinho). Escreva <strong>{"{logo}"}</strong> onde a logo da marca deve aparecer. Use cores
+                    no próprio elemento (style="…"): o Gmail ignora o CSS do &lt;head&gt; e o fundo do &lt;body&gt;.
+                  </span>
                 ) : (
-                  <span className="text-xs text-apoio">Texto simples: linha em branco separa parágrafos e links viram clicáveis. Também pode colar um HTML pronto.</span>
+                  <span className="text-xs text-apoio">
+                    Linha em branco separa parágrafos, **texto** fica em negrito e links viram clicáveis. Também pode colar um HTML pronto.
+                  </span>
                 )}
               </label>
-              {ehHtml(corpo) && <PreviaHtml html={corpo} />}
+              <div className="grid gap-2 sm:grid-cols-[1fr_1fr]">
+                <label className="flex flex-col gap-1.5">
+                  <span className="rotulo">Visual (marca)</span>
+                  <select className={campo} value={v.marca} onChange={(e) => trocarMarca(e.target.value)}>
+                    <option value="">Simples, sem marca</option>
+                    {marcas?.map((m) => (
+                      <option key={m.chave} value={m.chave}>
+                        {m.nome}
+                        {m.logo ? "" : " (sem logo)"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {!corpoHtml && (
+                  <label className="flex flex-col gap-1.5">
+                    <span className="rotulo">Texto do botão</span>
+                    <input
+                      className={campo}
+                      value={v.botaoTexto}
+                      maxLength={40}
+                      onChange={(e) => setVisual({ ...v, botaoTexto: e.target.value })}
+                      placeholder="Vazio = sem botão"
+                    />
+                  </label>
+                )}
+              </div>
+              {!corpoHtml && v.botaoTexto.trim() && (
+                <label className="flex flex-col gap-1.5">
+                  <span className="rotulo">Link do botão</span>
+                  <input
+                    className={campo}
+                    type="url"
+                    value={v.botaoLink}
+                    onChange={(e) => setVisual({ ...v, botaoLink: e.target.value })}
+                    placeholder="https://wa.me/55…"
+                  />
+                  <span className="text-xs text-apoio">Padrão: abre o WhatsApp da Nuvox com a mensagem pronta (a conversa começada pelo lead é grátis).</span>
+                </label>
+              )}
+              {marcaAtual && !marcaAtual.logo && (
+                <p className="border-l-2 border-alerta px-3 text-xs text-tatame">
+                  {marcaAtual.nome} ainda não tem logo: o e-mail sai com o nome escrito. Envie a logo em Configurar → Marcas dos e-mails.
+                </p>
+              )}
+              {(comVisual || corpoHtml) &&
+                (previa.data ? (
+                  <PreviaHtml html={previa.data.html} altura={520} />
+                ) : previa.isError ? (
+                  <p role="alert" className="text-xs text-alerta">{previa.error.message}</p>
+                ) : corpoHtml ? (
+                  <PreviaHtml html={corpo} />
+                ) : null)}
               <div className="flex flex-col gap-1.5">
                 <span className="rotulo">Enviar um teste para</span>
                 <div className="flex gap-2">

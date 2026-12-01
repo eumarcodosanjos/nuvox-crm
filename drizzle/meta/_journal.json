@@ -85,6 +85,13 @@
       "when": 1796152514665,
       "tag": "0011_integracao_central",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796168913534,
+      "tag": "0012_email_marca",
+      "breakpoints": true
     }
   ]
 }
