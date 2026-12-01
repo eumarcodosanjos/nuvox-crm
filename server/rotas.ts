@@ -14,6 +14,7 @@
  *   POST   /api/integracoes/central/leads              Central Nuvox: lead (idempotente pela ref)
  *   POST   /api/integracoes/central/tarefas            Central Nuvox: tarefa (idempotente pela ref)
  *   GET    /api/integracoes/central/resumo             Central Nuvox: números do mês
+ *   GET    /api/integracoes/central/refs               Central Nuvox: refs já recebidas (leads e tarefas)
  *   GET    /api/dashboard/publico?produto=ID            estados, cidades e perfil dos leads
  *   GET    /api/leads                  leads com o negócio mais recente
  *   POST   /api/leads                  cria lead + negócio (422 com { campos } se inválido)
@@ -102,6 +103,7 @@ export async function tratar(req: Request): Promise<Response> {
       return json(await central.receberTarefa(await req.json().catch(() => null)));
     }
     if (rota === "integracoes/central/resumo" && req.method === "GET") return json(await central.resumo());
+    if (rota === "integracoes/central/refs" && req.method === "GET") return json({ refs: await central.listarRefs() });
     if (rota === "whatsapp/webhook") {
       if (req.method === "GET") return whatsapp.verificarWebhook(url);
       if (req.method === "POST") return await whatsapp.receberWebhook(req);

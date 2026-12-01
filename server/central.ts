@@ -252,3 +252,16 @@ export async function resumo() {
     leads_novos_7d: novos?.n ?? 0,
   };
 }
+
+/* ── Refs já recebidas ─────────────────────────────────────────── */
+
+/** Todas as refs "central:" de leads e tarefas, para a Central não reenviar o que já entrou. */
+export async function listarRefs(): Promise<string[]> {
+  const linhas = await consultar<{ ref: string }>(
+    `SELECT ref_externa AS ref FROM leads WHERE ref_externa LIKE 'central:%'
+     UNION
+     SELECT ref_externa AS ref FROM tarefas WHERE ref_externa LIKE 'central:%'
+     ORDER BY ref`,
+  );
+  return linhas.map((l) => l.ref);
+}

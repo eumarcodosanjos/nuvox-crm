@@ -12,11 +12,15 @@
  *   /api/email/descadastro     link assinado (HMAC) que vai nos e-mails
  *   /api/integracoes/kime/*    token HMAC da Kime
  * Rotas da Central (/api/integracoes/central/*): somente o Service Token "Central Nuvox".
+ * Porta interna da Central: a WorkerEntrypoint "CentralIntegracao" (RPC por service binding).
  */
 import { definirAmbiente } from "../server/config.js";
 import { tratar } from "../server/rotas.js";
 import { autorizarCRM } from "./auth.js";
 import { accessConfigurado, verificarAccess } from "./access.js";
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { ErroValidacao } from "../server/leads.js";
+import { ErroLimite, contarChamada, listarRefs, receberLead, receberTarefa, resumo } from "../server/central.js";
 
 type Ambiente = Record<string, unknown> & { ASSETS?: { fetch: (r: Request) => Promise<Response> } };
 
@@ -88,3 +92,45 @@ export default {
     return tratar(request);
   },
 };
+
+/** Erros no formato que a Central reconhece: "422 {campos}" ou "429 mensagem". */
+async function semExcecaoSolta<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof ErroValidacao) throw new Error(`422 ${JSON.stringify(e.campos)}`);
+    if (e instanceof ErroLimite) throw new Error(`429 ${e.message}`);
+    throw e;
+  }
+}
+
+/**
+ * Porta interna para a Central Nuvox (service binding, RPC).
+ * Não tem endereço na internet: só Workers desta conta com binding explícito para
+ * { service: "nuvox-crm", entrypoint: "CentralIntegracao" } conseguem chamar.
+ * Mesmas funções, validações e limite das rotas HTTP /api/integracoes/central/*.
+ */
+export class CentralIntegracao extends WorkerEntrypoint<Ambiente> {
+  async lead(item: unknown) {
+    definirAmbiente(this.env);
+    return semExcecaoSolta(async () => {
+      await contarChamada();
+      return receberLead(item);
+    });
+  }
+  async tarefa(item: unknown) {
+    definirAmbiente(this.env);
+    return semExcecaoSolta(async () => {
+      await contarChamada();
+      return receberTarefa(item);
+    });
+  }
+  async resumo() {
+    definirAmbiente(this.env);
+    return semExcecaoSolta(() => resumo());
+  }
+  async refs() {
+    definirAmbiente(this.env);
+    return semExcecaoSolta(() => listarRefs());
+  }
+}
