@@ -32,7 +32,13 @@
   *::before,
   *::after {
     @apply border-border;
-    border-radius: 0 !important; /* regra da marca: cantos vivos em tudo */
+  }
+
+  /* Regra da marca: cantos vivos em tudo — exceto a tela de Conversas (layout de chat, Proposta B). */
+  :where(*:not(.tela-chat, .tela-chat *)),
+  :where(*:not(.tela-chat, .tela-chat *))::before,
+  :where(*:not(.tela-chat, .tela-chat *))::after {
+    border-radius: 0 !important;
   }
 
   html,

@@ -18,16 +18,16 @@ import {
   UserRound,
   Zap,
 } from "lucide-react";
-import { CabecalhoPagina } from "@/components/app/CabecalhoPagina";
-import { FiltroProduto } from "@/components/app/FiltroProduto";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useLeads } from "@/hooks/useLeads";
-import { useProdutoSelecionado } from "@/hooks/useProdutos";
-import { Erro, SkeletonLinhas, Vazio } from "@/components/dashboard/Estados";
+import { useProdutoSelecionado, useProdutos } from "@/hooks/useProdutos";
+import { Erro, SkeletonLinhas } from "@/components/dashboard/Estados";
 import { Icone } from "@/components/marca/Icone";
 import { PainelIntegracao } from "@/components/whatsapp/PainelIntegracao";
-import { BarraDirecionar } from "@/components/whatsapp/BarraDirecionar";
-import { RespostasRapidas } from "@/components/whatsapp/RespostasRapidas";
+import { Avatar } from "@/components/whatsapp/Avatar";
+import { FichaLead } from "@/components/whatsapp/FichaLead";
+import { RespostasRapidas, preencherResposta } from "@/components/whatsapp/RespostasRapidas";
+import { useRespostas } from "@/hooks/useFluxo";
 import { AvisosCelular } from "@/components/whatsapp/AvisosCelular";
 import { LinkWhatsapp } from "@/components/whatsapp/LinkWhatsapp";
 import { useLead } from "@/hooks/useLeads";
@@ -41,7 +41,7 @@ import {
   useModelos,
 } from "@/hooks/useWhatsapp";
 import { Gravador } from "@/lib/gravador";
-import { horario, normalizar } from "@/lib/formato";
+import { horario, normalizar, primeiroNome } from "@/lib/formato";
 import { numeroWhatsapp } from "@/lib/telefone";
 import type { ConversaWhatsapp, MensagemWhatsapp, ModeloWhatsapp } from "@/lib/tipos";
 import { cn } from "@/lib/utils";
@@ -72,166 +72,204 @@ const conteudo = (tipo: string, texto: string | null) =>
 
 const nomeDa = (c: ConversaWhatsapp) => c.leadNome ?? c.telefoneFormatado;
 
-/** Quanto falta para fechar a janela grátis de 24 h ("fecha em 3 h"); urgente nas últimas 3 h. */
-function restanteJanela(c: Pick<ConversaWhatsapp, "janelaAberta" | "janelaAteEm">) {
-  if (!c.janelaAberta || !c.janelaAteEm) return null;
-  const min = Math.max(0, Math.round((new Date(c.janelaAteEm).getTime() - Date.now()) / 60_000));
-  const texto = min < 60 ? `${min} min` : `${Math.floor(min / 60)} h`;
-  return { texto: `fecha em ${texto}`, urgente: min < 180 };
-}
+type Aba = "responder" | "andamento" | "todas";
+
+const SETE_DIAS = 7 * 86_400_000;
+/** Cliente falou por último (e a janela está aberta) ou há mensagens não lidas: é a sua vez. */
+const paraResponder = (c: ConversaWhatsapp) => c.naoLidas > 0 || (c.ultimaDirecao === "entrada" && c.janelaAberta);
+const ABAS: { valor: Aba; rotulo: string; filtro: (c: ConversaWhatsapp) => boolean }[] = [
+  { valor: "responder", rotulo: "Responder", filtro: paraResponder },
+  { valor: "andamento", rotulo: "Andamento", filtro: (c) => !paraResponder(c) && Date.now() - Date.parse(c.ultimaEm) < SETE_DIAS },
+  { valor: "todas", rotulo: "Todas", filtro: () => true },
+];
+const lerAba = (v: string | null): Aba => (v === "andamento" || v === "todas" ? v : "responder");
+
+/** Minutos até fechar a janela grátis (null se fechada). */
+const minutosJanela = (c: ConversaWhatsapp) =>
+  c.janelaAberta && c.janelaAteEm ? Math.max(0, Math.round((Date.parse(c.janelaAteEm) - Date.now()) / 60_000)) : null;
+const tempoCurto = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h`);
 
 export default function Conversas() {
   const { telefone } = useParams<{ telefone?: string }>();
   const { data: conversas, isPending, isError, error, refetch } = useConversas();
+  const { data: produtos } = useProdutos();
   const [busca, setBusca] = useState("");
-  const [produto] = useProdutoSelecionado();
+  const [produto, selecionarProduto] = useProdutoSelecionado();
   const [params, setParams] = useSearchParams();
-  const situacao = lerSituacao(params.get("situacao"));
-  const mudarSituacao = (s: Situacao) =>
+  const aba = lerAba(params.get("aba"));
+  const semProduto = params.get("sem") === "1";
+  const mudar = (chave: string, valor: string | null) =>
     setParams(
       (atual) => {
         const novo = new URLSearchParams(atual);
-        if (s === "todas") novo.delete("situacao");
-        else novo.set("situacao", s);
+        if (valor == null) novo.delete(chave);
+        else novo.set(chave, valor);
         return novo;
       },
       { replace: true },
     );
   const [novaAberta, setNovaAberta] = useState(false);
   const [linkAberto, setLinkAberto] = useState(false);
+  const [statusAberto, setStatusAberto] = useState(false);
   // Filtros vão junto quando abre uma conversa (não se perdem ao voltar).
   const { search } = useLocation();
   const filtrosNaUrl = new URLSearchParams(search);
   filtrosNaUrl.delete("lead");
   const sufixo = filtrosNaUrl.toString() ? `?${filtrosNaUrl}` : "";
-  // Diagnóstico da ligação com a Meta: abre sozinho enquanto não há nenhuma conversa.
-  const [verStatus, setVerStatus] = useState<boolean | null>(null);
-  const statusAberto = verStatus ?? (conversas != null && conversas.length === 0);
 
-  // Busca e produto primeiro; a situação por último, para os contadores refletirem a busca e o produto.
+  // Busca e produto primeiro; a aba por último, para as contagens refletirem os dois.
   const base = useMemo(() => {
     const termo = normalizar(busca.trim());
     const digitos = busca.replace(/\D/g, "");
     return (conversas ?? []).filter(
       (c) =>
-        (produto == null || c.produtoId === produto) &&
+        (semProduto ? c.produtoId == null : produto == null || c.produtoId === produto) &&
         (!termo ||
           normalizar(`${c.leadNome ?? ""} ${c.organizacao ?? ""} ${c.produto ?? ""}`).includes(termo) ||
           (digitos.length >= 4 && c.telefone.includes(digitos))),
     );
-  }, [conversas, busca, produto]);
-  const contagem = useMemo(
-    () => Object.fromEntries(SITUACOES.map((s) => [s.valor, base.filter(s.filtro).length])) as Record<Situacao, number>,
-    [base],
+  }, [conversas, busca, produto, semProduto]);
+  const contagem = useMemo(() => Object.fromEntries(ABAS.map((a) => [a.valor, base.filter(a.filtro).length])) as Record<Aba, number>, [base]);
+  const filtradas = useMemo(() => base.filter(ABAS.find((a) => a.valor === aba)!.filtro), [base, aba]);
+  // Fila de prioridade: o cliente está esperando e a janela grátis fecha em menos de 3 h.
+  const urgentes = useMemo(
+    () =>
+      (conversas ?? [])
+        .filter((c) => c.ultimaDirecao === "entrada" && (minutosJanela(c) ?? Infinity) < 180)
+        .sort((a, b) => (minutosJanela(a) ?? 0) - (minutosJanela(b) ?? 0))
+        .slice(0, 8),
+    [conversas],
   );
-  const filtradas = useMemo(() => base.filter(SITUACOES.find((s) => s.valor === situacao)!.filtro), [base, situacao]);
 
   const aberta = conversas?.find((c) => c.telefone === telefone) ?? null;
+  const pilulas = [
+    { chave: "todos", nome: "Todos", cor: "#B5B5B0", ativo: produto == null && !semProduto, aoClicar: () => { mudar("sem", null); selecionarProduto(null); } },
+    ...(produtos ?? []).map((p) => ({
+      chave: String(p.id),
+      nome: p.nome.replace(/^Nuvox\s+/, ""),
+      cor: p.cor,
+      ativo: produto === p.id && !semProduto,
+      aoClicar: () => { mudar("sem", null); selecionarProduto(p.id); },
+    })),
+    { chave: "sem", nome: "Sem produto", cor: "#555555", ativo: semProduto, aoClicar: () => { selecionarProduto(null); mudar("sem", "1"); } },
+  ];
 
   return (
-    <div className="flex flex-col gap-3 sm:gap-6">
-      {/* No celular, com uma conversa aberta, o cabeçalho da página dá lugar ao da conversa */}
-      <div className={cn(telefone && "max-lg:hidden")}>
-        <CabecalhoPagina sobretitulo={<span className="rotulo">Comercial</span>} titulo="Conversas">
-          <label className="relative basis-full sm:w-72 sm:basis-auto">
+    <div className="tela-chat -mx-4 -my-6 flex flex-col gap-3 p-2 sm:-mx-6 lg:-mx-10 lg:-my-10 lg:h-dvh lg:flex-row lg:p-3">
+      {/* ── Lista ── */}
+      <section aria-label="Conversas" className={cn("flex min-h-0 flex-col overflow-hidden rounded-[16px] bg-superficie lg:w-[380px] lg:shrink-0", telefone && "max-lg:hidden")}>
+        <div className="flex items-center gap-2 px-4 pb-3 pt-4 sm:px-5">
+          <h1 className="min-w-0 flex-1 truncate font-titulo text-[16px] text-tatame">Conversas</h1>
+          <button type="button" onClick={() => setStatusAberto(true)} aria-label="Status do WhatsApp" title="Status do WhatsApp" className={botaoIcone}>
+            <Icone icone={Activity} className="size-[18px]" />
+          </button>
+          <button type="button" onClick={() => setLinkAberto(true)} aria-label="Link e QR Code do WhatsApp" title="Link e QR Code" className={botaoIcone}>
+            <Icone icone={QrCode} className="size-[18px]" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setNovaAberta(true)}
+            className="flex h-10 items-center gap-1.5 rounded-[12px] bg-limao px-3 text-[13px] font-bold text-podio hover:bg-[#c4ef2d]"
+          >
+            <Icone icone={Plus} className="size-4" strokeWidth={3} />
+            Nova
+          </button>
+        </div>
+
+        <div role="tablist" aria-label="Situação" className="mx-4 grid grid-cols-3 gap-1 rounded-[12px] bg-podio p-1 sm:mx-5">
+          {ABAS.map((a) => {
+            const ativo = a.valor === aba;
+            return (
+              <button
+                key={a.valor}
+                type="button"
+                role="tab"
+                aria-selected={ativo}
+                onClick={() => mudar("aba", a.valor)}
+                className={cn(
+                  "flex min-h-10 items-center justify-center gap-1.5 rounded-[9px] px-1 text-[13px] font-semibold transition-colors",
+                  ativo ? "bg-tatame text-podio" : "text-apoio hover:text-tatame",
+                )}
+              >
+                <span className="truncate">{a.rotulo}</span>
+                <span
+                  className={cn(
+                    "num rounded-[8px] px-1.5 text-[11px] font-bold",
+                    ativo ? "bg-limao text-podio" : a.valor === "responder" && contagem.responder > 0 ? "bg-limao/15 text-limao" : "bg-[#1C1C1C] text-apoio",
+                  )}
+                >
+                  {contagem[a.valor]}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-col gap-2.5 px-4 pb-2 pt-3 sm:px-5">
+          <label className="flex min-h-11 items-center gap-2.5 rounded-[12px] bg-podio px-3.5">
+            <Icone icone={Search} className="size-4 shrink-0 text-apoio" />
             <span className="sr-only">Buscar conversa</span>
-            <Icone icone={Search} className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-apoio" />
             <input
               type="search"
               value={busca}
               onChange={(e) => setBusca(e.target.value)}
-              placeholder="Nome, organização ou telefone"
-              className="min-h-11 w-full border border-borda bg-superficie pl-9 pr-3 text-sm text-tatame placeholder:text-apoio focus:border-tatame focus:outline-none"
+              placeholder="Buscar nome, clube ou telefone"
+              className="min-w-0 flex-1 bg-transparent text-sm text-tatame placeholder:text-apoio focus:outline-none"
             />
           </label>
-          <button
-            type="button"
-            onClick={() => setNovaAberta(true)}
-            className="flex min-h-11 flex-1 items-center justify-center gap-2 bg-limao px-3 font-titulo text-[12px] text-podio hover:bg-[#c4ef2d] sm:flex-none"
-          >
-            <Icone icone={Plus} className="size-4" strokeWidth={3} />
-            Nova conversa
-          </button>
-          <button
-            type="button"
-            onClick={() => setVerStatus(!statusAberto)}
-            aria-pressed={statusAberto}
-            className={cn(
-              "flex min-h-11 items-center justify-center gap-2 border px-3 text-[11px] font-semibold uppercase tracking-rotulo",
-              statusAberto ? "border-tatame bg-tatame text-podio" : "border-borda text-tatame hover:border-tatame",
-            )}
-          >
-            <Icone icone={Activity} className="size-4" />
-            Status
-          </button>
-          <button
-            type="button"
-            onClick={() => setLinkAberto(true)}
-            aria-label="Link e QR Code do WhatsApp"
-            title="Link e QR Code do WhatsApp"
-            className="flex min-h-11 items-center justify-center gap-2 border border-borda px-3 text-[11px] font-semibold uppercase tracking-rotulo text-tatame hover:border-tatame"
-          >
-            <Icone icone={QrCode} className="size-4" />
-            <span className="hidden sm:inline">Link e QR</span>
-          </button>
-        </CabecalhoPagina>
-      </div>
-
-      <div className={cn("flex flex-col gap-3", telefone && "max-lg:hidden")}>
-        <PainelIntegracao aberto={statusAberto} />
-        {!statusAberto && <AvisosCelular faixa />}
-      </div>
-
-      <div className={cn("flex flex-col gap-3", telefone && "max-lg:hidden")}>
-        <FiltroProduto />
-        <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-          <div role="group" aria-label="Filtrar por situação" className="flex w-max border border-borda">
-            {SITUACOES.map((s) => {
-              const ativo = s.valor === situacao;
-              return (
-                <button
-                  key={s.valor}
-                  type="button"
-                  aria-pressed={ativo}
-                  onClick={() => mudarSituacao(s.valor)}
-                  className={cn(
-                    "flex min-h-11 items-center gap-2 px-3.5 text-[11px] font-semibold uppercase tracking-rotulo transition-colors",
-                    ativo ? "bg-tatame text-podio" : "text-apoio hover:text-tatame",
-                  )}
-                >
-                  {s.rotulo}
-                  <span
-                    className={cn(
-                      "num min-w-5 px-1 text-center font-bold tracking-normal",
-                      ativo ? "text-podio" : s.destaque && contagem[s.valor] > 0 ? "bg-limao text-podio" : "text-degrau-2",
-                    )}
-                  >
-                    {contagem[s.valor]}
-                  </span>
-                </button>
-              );
-            })}
+          <div role="group" aria-label="Filtrar por produto" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5">
+            {pilulas.map((p) => (
+              <button
+                key={p.chave}
+                type="button"
+                aria-pressed={p.ativo}
+                onClick={p.aoClicar}
+                className={cn(
+                  "flex min-h-8 shrink-0 items-center gap-1.5 rounded-[999px] border px-3 text-xs font-semibold transition-colors",
+                  p.ativo ? "border-tatame bg-tatame text-podio" : "border-borda text-tatame hover:border-apoio",
+                )}
+              >
+                <span aria-hidden className="size-2 rounded-[999px]" style={{ background: p.cor }} />
+                {p.nome}
+              </button>
+            ))}
           </div>
         </div>
-      </div>
 
-      <div className="grid gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
-        {/* Lista */}
-        <section aria-label="Conversas" className={cn("min-w-0", telefone && "max-lg:hidden")}>
+        {urgentes.length > 0 && (
+          <div className="mx-4 mb-2 rounded-[12px] border border-[#3A2A22] bg-[#1A1411] p-3 sm:mx-5">
+            <p className="mb-2.5 text-[11px] font-bold uppercase tracking-[0.1em] text-alerta">Responda antes de fechar a janela</p>
+            <ul className="flex gap-3 overflow-x-auto">
+              {urgentes.map((c) => (
+                <li key={c.telefone} className="shrink-0">
+                  <Link to={`/conversas/${c.telefone}${sufixo}`} className="flex w-16 flex-col items-center gap-1 text-center">
+                    <Avatar nome={nomeDa(c)} cor={c.produtoCor} alerta />
+                    <span className="w-full truncate text-[11px] font-semibold text-tatame">{primeiroNome(nomeDa(c))}</span>
+                    <span className="num text-[11px] text-alerta">{tempoCurto(minutosJanela(c) ?? 0)}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <AvisosCelular faixa className="mx-4 mb-2 sm:mx-5" />
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
           {isPending ? (
-            <div className="border border-borda bg-superficie p-4">
-              <SkeletonLinhas linhas={6} altura="h-12" />
+            <div className="p-3">
+              <SkeletonLinhas linhas={6} altura="h-14" />
             </div>
           ) : isError ? (
-            <div className="border border-borda bg-superficie p-4">
+            <div className="p-3">
               <Erro mensagem={error.message} aoTentar={() => refetch()} />
             </div>
           ) : conversas.length === 0 ? (
-            <Vazio>Nenhuma conversa ainda. Quando o WhatsApp estiver ligado, as mensagens aparecem aqui.</Vazio>
+            <p className="p-4 text-sm text-apoio">Nenhuma conversa ainda. Quando alguém escrever para o WhatsApp da Nuvox, aparece aqui.</p>
           ) : filtradas.length === 0 ? (
-            <Vazio>{situacao === "todas" ? "Nenhuma conversa com esse filtro." : "Nada aqui por enquanto."}</Vazio>
+            <p className="p-4 text-sm text-apoio">{aba === "responder" ? "Tudo respondido por aqui. 👊" : "Nenhuma conversa com esse filtro."}</p>
           ) : (
-            <ul className="divide-y divide-borda border border-borda bg-superficie">
+            <ul className="flex flex-col gap-0.5">
               {filtradas.map((c) => (
                 <li key={c.telefone}>
                   <ItemConversa conversa={c} ativa={c.telefone === telefone} sufixo={sufixo} />
@@ -239,35 +277,33 @@ export default function Conversas() {
               ))}
             </ul>
           )}
-        </section>
+        </div>
+      </section>
 
-        {/* Conversa aberta */}
-        {telefone ? (
-          <Conversa key={telefone} telefone={telefone} conversa={aberta} carregandoLista={isPending} />
-        ) : (
-          <div className="hidden min-h-[420px] items-center justify-center border border-dashed border-borda p-6 text-sm text-apoio lg:flex">
-            Escolha uma conversa na lista.
-          </div>
-        )}
-      </div>
+      {/* ── Conversa + ficha ── */}
+      {telefone ? (
+        <Conversa key={telefone} telefone={telefone} conversa={aberta} carregandoLista={isPending} />
+      ) : (
+        <div className="hidden min-w-0 flex-1 items-center justify-center rounded-[16px] bg-superficie p-6 text-sm text-apoio lg:flex">
+          Escolha uma conversa na lista.
+        </div>
+      )}
+
       <NovaConversa aberta={novaAberta} aoMudar={setNovaAberta} sufixo={sufixo} />
       <LinkWhatsapp aberto={linkAberto} aoMudar={setLinkAberto} />
+      <Dialog open={statusAberto} onOpenChange={setStatusAberto}>
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto p-0">
+          <DialogTitle className="sr-only">Status do WhatsApp</DialogTitle>
+          <DialogDescription className="sr-only">Situação da ligação com a Meta, menu automático e avisos.</DialogDescription>
+          <PainelIntegracao aberto={statusAberto} />
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
 
-type Situacao = "todas" | "nao_lidas" | "aguardando" | "sem_produto";
-
-const SITUACOES: { valor: Situacao; rotulo: string; destaque?: boolean; filtro: (c: ConversaWhatsapp) => boolean }[] = [
-  { valor: "todas", rotulo: "Todas", filtro: () => true },
-  { valor: "nao_lidas", rotulo: "Não lidas", destaque: true, filtro: (c) => c.naoLidas > 0 },
-  // Cliente falou por último e a janela de 24 h ainda está aberta: está esperando você.
-  { valor: "aguardando", rotulo: "Aguardando resposta", destaque: true, filtro: (c) => c.ultimaDirecao === "entrada" && c.janelaAberta },
-  { valor: "sem_produto", rotulo: "Sem produto", filtro: (c) => c.produtoId == null },
-];
-
-const lerSituacao = (v: string | null): Situacao =>
-  v === "nao_lidas" || v === "aguardando" || v === "sem_produto" ? v : "todas";
+const botaoIcone =
+  "flex size-10 shrink-0 items-center justify-center rounded-[12px] border border-borda text-tatame hover:border-tatame focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-limao";
 
 /** Escolher um lead (por nome, organização ou telefone) e abrir a conversa com ele no CRM. */
 function NovaConversa({ aberta, aoMudar, sufixo }: { aberta: boolean; aoMudar: (v: boolean) => void; sufixo: string }) {
@@ -355,44 +391,32 @@ function NovaConversa({ aberta, aoMudar, sufixo }: { aberta: boolean; aoMudar: (
 
 function ItemConversa({ conversa: c, ativa, sufixo }: { conversa: ConversaWhatsapp; ativa: boolean; sufixo: string }) {
   const previa = conteudo(c.ultimoTipo, c.ultimoTexto);
-  const janela = restanteJanela(c);
+  const min = minutosJanela(c);
+  const urgente = min != null && min < 180 && c.ultimaDirecao === "entrada";
   return (
     <Link
       to={`/conversas/${c.telefone}${sufixo}`}
       aria-current={ativa ? "page" : undefined}
+      title={[c.organizacao, c.produto].filter(Boolean).join(" · ") || undefined}
       className={cn(
-        "flex min-h-[64px] items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-podio/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-limao",
-        ativa && "bg-podio",
+        "flex items-center gap-3 rounded-[12px] px-3 py-2.5 transition-colors hover:bg-[#1A1A1A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-limao",
+        ativa && "bg-[#1F1F1F]",
       )}
     >
+      <Avatar nome={nomeDa(c)} cor={c.produtoCor} alerta={urgente} />
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
-          <span className={cn("truncate text-sm text-tatame", c.naoLidas > 0 ? "font-bold" : "font-semibold")}>{nomeDa(c)}</span>
-          <span className={cn("num ml-auto shrink-0 text-[11px]", c.naoLidas > 0 ? "text-limao" : "text-apoio")}>
-            {quandoCurto(c.ultimaEm)}
-          </span>
+          <span className={cn("truncate text-[15px] text-tatame", c.naoLidas > 0 ? "font-bold" : "font-semibold")}>{nomeDa(c)}</span>
+          <span className={cn("num ml-auto shrink-0 text-xs", c.naoLidas > 0 ? "text-limao" : "text-apoio")}>{quandoCurto(c.ultimaEm)}</span>
         </span>
-        {(c.produto || c.organizacao) && (
-          <span className="flex items-center gap-1.5 truncate text-xs text-apoio">
-            {c.produto && <span aria-hidden className="size-2 shrink-0" style={{ background: c.produtoCor ?? undefined }} />}
-            <span className="truncate">{[c.produto, c.organizacao].filter(Boolean).join(" · ")}</span>
-          </span>
-        )}
+        {c.organizacao && <span className="block truncate text-xs text-apoio">{c.organizacao}</span>}
         <span className="mt-0.5 flex items-center gap-2">
           <span className={cn("truncate text-[13px]", c.naoLidas > 0 ? "text-tatame" : "text-apoio")}>
             {c.ultimaDirecao === "saida" ? "Você: " : ""}
             {previa || "—"}
           </span>
-          {janela && (
-            <span
-              title="Até lá, suas respostas são grátis. Depois, só com modelo pago."
-              className={cn("num ml-auto shrink-0 text-[11px]", janela.urgente ? "font-semibold text-alerta" : "text-apoio")}
-            >
-              {janela.texto}
-            </span>
-          )}
           {c.naoLidas > 0 && (
-            <span className={cn("num flex h-5 min-w-5 shrink-0 items-center justify-center bg-limao px-1 text-[11px] font-bold text-podio", !janela && "ml-auto")}>
+            <span className="num ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-[999px] bg-limao px-1.5 text-[11px] font-bold text-podio">
               <span className="sr-only">Não lidas: </span>
               {c.naoLidas}
             </span>
@@ -417,6 +441,7 @@ function Conversa({
   const { data: mensagens, isPending, isError, error, refetch } = useMensagens(telefone);
   const marcar = useMarcarLidas();
   const fimRef = useRef<HTMLDivElement>(null);
+  const [fichaAberta, setFichaAberta] = useState(false);
   // Veio do botão de WhatsApp de um lead (?lead=ID): usa o nome dele enquanto não há conversa.
   const leadDaUrl = Number(params.get("lead")) || null;
   const leadId = conversa?.leadId ?? leadDaUrl;
@@ -436,88 +461,94 @@ function Conversa({
   }, [total]);
 
   const janelaAberta = conversa?.janelaAberta ?? false;
+  const min = conversa ? minutosJanela(conversa) : null;
   const telefoneFormatado = formatarTelefone(telefone);
   const nome = conversa ? nomeDa(conversa) : (lead.data?.nome ?? (carregandoLista ? "" : telefoneFormatado));
-  const organizacao = conversa?.organizacao ?? lead.data?.organizacao ?? null;
+  const situacao =
+    min != null
+      ? { texto: `Janela grátis por mais ${tempoCurto(min)}`, cor: min < 180 ? "text-alerta" : "text-limao" }
+      : { texto: "Janela fechada · só com modelo aprovado", cor: "text-apoio" };
+  const ficha = <FichaLead leadId={leadId} nomeConversa={nome} telefone={conversa?.telefoneFormatado ?? telefoneFormatado} />;
 
   return (
-    <section aria-label={`Conversa com ${nome}`} className="flex min-h-[70vh] min-w-0 flex-col border border-borda bg-superficie lg:min-h-[560px]">
-      {/* Cabeçalho da conversa */}
-      <header className="flex min-h-14 items-center gap-1 border-b border-borda pr-1">
-        <button
-          type="button"
-          onClick={() => {
-            const p = new URLSearchParams(params);
-            p.delete("lead");
-            navigate(`/conversas${p.toString() ? `?${p}` : ""}`);
-          }}
-          className="flex size-11 shrink-0 items-center justify-center text-tatame lg:hidden"
-          aria-label="Voltar para as conversas"
-        >
-          <Icone icone={ArrowLeft} className="size-5" />
-        </button>
-        <div className="min-w-0 flex-1 py-2 lg:pl-4">
-          <p className="truncate text-sm font-semibold text-tatame">{nome}</p>
-          <p className="num flex items-center gap-1.5 truncate text-xs text-apoio">
-            {conversa?.produto && (
-              <span className="flex shrink-0 items-center gap-1 font-semibold text-tatame">
-                <span aria-hidden className="size-2" style={{ background: conversa.produtoCor ?? undefined }} />
-                {conversa.produto} ·
-              </span>
-            )}
-            <span className="truncate">{[organizacao, conversa?.telefoneFormatado ?? telefoneFormatado].filter(Boolean).join(" · ")}</span>
-          </p>
-        </div>
-        {leadId != null && (
-          <Link
-            to={`/leads?editar=${leadId}`}
-            className="flex min-h-11 shrink-0 items-center gap-1.5 px-3 text-[11px] font-semibold uppercase tracking-rotulo text-tatame hover:text-limao"
+    <>
+      <section aria-label={`Conversa com ${nome}`} className="flex min-h-[calc(100dvh-5rem)] min-w-0 flex-1 flex-col overflow-hidden rounded-[16px] bg-superficie lg:min-h-0">
+        <header className="flex items-center gap-3 border-b border-borda px-3 py-3 sm:px-5">
+          <button
+            type="button"
+            onClick={() => {
+              const p = new URLSearchParams(params);
+              p.delete("lead");
+              navigate(`/conversas${p.toString() ? `?${p}` : ""}`);
+            }}
+            className="-ml-1 flex size-11 shrink-0 items-center justify-center text-tatame lg:hidden"
+            aria-label="Voltar para as conversas"
+          >
+            <Icone icone={ArrowLeft} className="size-5" />
+          </button>
+          <Avatar nome={nome || "?"} cor={conversa?.produtoCor} tamanho="sm" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[15px] font-bold text-tatame">{nome}</p>
+            <p className={cn("num truncate text-xs", situacao.cor)}>{situacao.texto}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFichaAberta(true)}
+            className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-[12px] border border-borda px-3 text-[13px] font-semibold text-tatame hover:border-tatame xl:hidden"
           >
             <Icone icone={UserRound} className="size-4" />
-            Lead
-          </Link>
-        )}
-      </header>
+            Ficha
+          </button>
+        </header>
 
-      {/* Direcionar: produto, etapa, temperatura e retorno, sem sair da conversa */}
-      {leadId != null && <BarraDirecionar leadId={leadId} nome={nome} />}
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-5 sm:px-5" aria-live="polite">
+          {isPending ? (
+            <SkeletonLinhas linhas={5} altura="h-10" />
+          ) : isError ? (
+            <Erro mensagem={error.message} aoTentar={() => refetch()} />
+          ) : mensagens.length === 0 ? (
+            <p className="text-sm text-apoio">Ainda não há mensagens com esse número.</p>
+          ) : (
+            <ol className="flex flex-col gap-2">
+              {mensagens.map((m, i) => {
+                const anterior = mensagens[i - 1];
+                const novoDia = !anterior || diaSP(anterior.criadoEm) !== diaSP(m.criadoEm);
+                return (
+                  <li key={m.id} className="flex flex-col">
+                    {novoDia && (
+                      <span className="num mx-auto my-2 rounded-[999px] bg-[#1C1C1C] px-3 py-1 text-[11px] text-apoio">
+                        {diaSP(m.criadoEm) === diaSP(new Date().toISOString()) ? "Hoje" : diaMes.format(new Date(m.criadoEm))}
+                      </span>
+                    )}
+                    <Balao mensagem={m} />
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          <div ref={fimRef} />
+        </div>
 
-      {/* Mensagens */}
-      <div className="flex-1 overflow-y-auto px-3 py-4 sm:px-4" aria-live="polite">
-        {isPending ? (
-          <SkeletonLinhas linhas={5} altura="h-10" />
-        ) : isError ? (
-          <Erro mensagem={error.message} aoTentar={() => refetch()} />
-        ) : mensagens.length === 0 ? (
-          <p className="text-sm text-apoio">Ainda não há mensagens com esse número.</p>
+        {/* Resposta: livre na janela de 24 h; fora dela, só com modelo aprovado */}
+        {janelaAberta ? (
+          <Composer telefone={telefone} produtoId={conversa?.produtoId ?? null} nome={conversa?.leadNome ?? null} />
         ) : (
-          <ol className="flex flex-col gap-2">
-            {mensagens.map((m, i) => {
-              const anterior = mensagens[i - 1];
-              const novoDia = !anterior || diaSP(anterior.criadoEm) !== diaSP(m.criadoEm);
-              return (
-                <li key={m.id} className="flex flex-col">
-                  {novoDia && (
-                    <span className="num mx-auto my-2 border border-borda px-2 py-1 text-[11px] text-apoio">
-                      {diaSP(m.criadoEm) === diaSP(new Date().toISOString()) ? "Hoje" : diaMes.format(new Date(m.criadoEm))}
-                    </span>
-                  )}
-                  <Balao mensagem={m} />
-                </li>
-              );
-            })}
-          </ol>
+          <IniciarConversa telefone={telefone} leadId={leadId} nome={nome} jaConversou={!!conversa} />
         )}
-        <div ref={fimRef} />
-      </div>
+      </section>
 
-      {/* Resposta: livre na janela de 24 h; fora dela, só com modelo aprovado */}
-      {janelaAberta ? (
-        <Composer telefone={telefone} produtoId={conversa?.produtoId ?? null} nome={conversa?.leadNome ?? null} />
-      ) : (
-        <IniciarConversa telefone={telefone} leadId={leadId} nome={nome} jaConversou={!!conversa} />
-      )}
-    </section>
+      {/* Ficha do lead: painel fixo nas telas largas; nas outras, abre pelo botão "Ficha" */}
+      <aside aria-label="Ficha do lead" className="hidden w-[320px] shrink-0 overflow-y-auto rounded-[16px] bg-superficie px-5 py-6 xl:block">
+        {ficha}
+      </aside>
+      <Dialog open={fichaAberta} onOpenChange={setFichaAberta}>
+        <DialogContent className="max-h-[92vh] max-w-sm overflow-y-auto p-5">
+          <DialogTitle className="sr-only">Ficha do lead</DialogTitle>
+          <DialogDescription className="sr-only">Dados, etapa, tarefa e histórico do lead.</DialogDescription>
+          {ficha}
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -535,9 +566,9 @@ function Balao({ mensagem: m }: { mensagem: MensagemWhatsapp }) {
   return (
     <div
       className={cn(
-        "max-w-[85%] px-3 py-2 sm:max-w-[70%]",
-        minha ? "self-end bg-tatame text-podio" : "self-start border border-borda bg-podio text-tatame",
-        m.status === "falhou" && "border border-alerta",
+        "max-w-[85%] rounded-[16px] px-3.5 py-2.5 sm:max-w-[70%]",
+        minha ? "self-end rounded-br-[6px] bg-limao text-podio" : "self-start rounded-bl-[6px] bg-[#232323] text-tatame",
+        m.status === "falhou" && "ring-1 ring-alerta",
       )}
     >
       <MidiaWhatsapp mensagem={m} />
@@ -608,12 +639,19 @@ const TIPOS_ANEXO =
   "image/jpeg,image/png,audio/*,video/mp4,application/pdf,text/plain,.doc,.docx,.xls,.xlsx,.ppt,.pptx";
 
 const botaoQuadrado =
-  "flex size-11 shrink-0 items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-limao disabled:opacity-40";
+  "flex size-11 shrink-0 items-center justify-center rounded-[12px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-limao disabled:opacity-40";
 
 /** Campo de resposta: texto, anexo e áudio gravado no próprio CRM. */
 function Composer({ telefone, produtoId, nome }: { telefone: string; produtoId: number | null; nome: string | null }) {
   const [respostas, setRespostas] = useState(false);
   const campoRef = useRef<HTMLTextAreaElement>(null);
+  // Até 3 respostas rápidas do produto da conversa (ou gerais), em pílulas acima do campo.
+  const { data: todasRespostas } = useRespostas(true);
+  const sugestoes = (todasRespostas ?? []).filter((r) => r.produtoId == null || r.produtoId === produtoId).slice(0, 3);
+  const inserir = (t: string) => {
+    setTexto((atual) => (atual.trim() ? `${atual.trimEnd()}\n${t}` : t));
+    requestAnimationFrame(() => campoRef.current?.focus());
+  };
   const enviar = useEnviarMensagem(telefone);
   const enviarMidia = useEnviarMidia(telefone);
   const [texto, setTexto] = useState("");
@@ -694,7 +732,22 @@ function Composer({ telefone, produtoId, nome }: { telefone: string; produtoId: 
 
   return (
     <>
-    <form onSubmit={mandarTexto} className="border-t border-borda p-2 sm:p-3">
+    <form onSubmit={mandarTexto} className="px-3 pb-3 pt-2 sm:px-4 sm:pb-4">
+      {sugestoes.length > 0 && !gravando && (
+        <div className="-mx-1 mb-2 flex gap-1.5 overflow-x-auto px-1">
+          {sugestoes.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              onClick={() => inserir(preencherResposta(r.texto, nome))}
+              className="flex min-h-8 shrink-0 items-center gap-1.5 rounded-[999px] border border-borda px-3 text-xs text-apoio hover:border-apoio hover:text-tatame"
+            >
+              <Icone icone={Zap} className="size-3 text-limao" />
+              {r.titulo}
+            </button>
+          ))}
+        </div>
+      )}
       {erro && (
         <p role="alert" className="mb-2 border-l-2 border-alerta px-2 text-xs text-alerta">
           {erro}
@@ -720,7 +773,7 @@ function Composer({ telefone, produtoId, nome }: { telefone: string; produtoId: 
           </button>
         </div>
       ) : (
-        <div className="flex items-end gap-2">
+        <div className="flex items-end gap-1.5 rounded-[16px] bg-podio p-1.5">
           <input
             ref={arquivoRef}
             type="file"
@@ -735,7 +788,7 @@ function Composer({ telefone, produtoId, nome }: { telefone: string; produtoId: 
             disabled={ocupado}
             aria-label="Anexar foto, vídeo ou documento"
             title="Anexar (o texto digitado vira a legenda)"
-            className={cn(botaoQuadrado, "border border-borda text-tatame hover:border-tatame")}
+            className={cn(botaoQuadrado, "text-apoio hover:text-tatame")}
           >
             <Icone icone={Paperclip} className="size-5" />
           </button>
@@ -745,7 +798,7 @@ function Composer({ telefone, produtoId, nome }: { telefone: string; produtoId: 
             disabled={ocupado}
             aria-label="Respostas rápidas"
             title="Respostas rápidas"
-            className={cn(botaoQuadrado, "border border-borda text-tatame hover:border-limao hover:text-limao")}
+            className={cn(botaoQuadrado, "text-apoio hover:text-limao")}
           >
             <Icone icone={Zap} className="size-5" />
           </button>
@@ -758,8 +811,8 @@ function Composer({ telefone, produtoId, nome }: { telefone: string; produtoId: 
               onKeyDown={aoTeclar}
               rows={1}
               maxLength={4096}
-              placeholder="Escreva uma resposta"
-              className="block max-h-40 min-h-11 w-full resize-y border border-borda bg-podio px-3 py-2.5 text-sm text-tatame placeholder:text-apoio focus:border-tatame focus:outline-none"
+              placeholder="Mensagem"
+              className="block max-h-40 min-h-11 w-full resize-none bg-transparent px-2 py-2.5 text-sm text-tatame placeholder:text-apoio focus:outline-none"
             />
           </label>
           {texto.trim() ? (

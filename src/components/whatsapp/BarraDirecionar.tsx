@@ -148,7 +148,7 @@ const paraCampo = (d: Date) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
-function RetornarDialog({
+export function RetornarDialog({
   aberto,
   aoMudar,
   leadId,

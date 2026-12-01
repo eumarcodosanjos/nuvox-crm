@@ -111,6 +111,10 @@ export interface LeadDetalhe extends Omit<LeadEdicao, "negocio"> {
   id: number;
   criadoEm: string;
   temperatura: Temperatura | null;
+  /** De onde veio, em texto livre (ex.: "Baixou o placar · Nuvox Combat"). */
+  fonte?: string | null;
+  /** Entrou pela Central Nuvox. */
+  viaCentral?: boolean;
   /** Telefone da conversa do WhatsApp com a Nuvox (formato da Meta), se já houve mensagem. */
   conversaWhatsapp: string | null;
   negocio: (LeadEdicao["negocio"] & { id: number }) | null;
