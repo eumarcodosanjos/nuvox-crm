@@ -701,8 +701,76 @@ async function leadExemplo(leadId: unknown): Promise<Omit<Dest, "email">> {
   return l ?? { nome: "Marco Anjos", organizacao: "Dojo Exemplo", produto: null };
 }
 
-async function enviarUm(d: Dest, assunto: string, corpo: string, rem: Remetente, visual?: Visual): Promise<string> {
+const cabecalhoRastreio = { "Cache-Control": "private, no-store, max-age=0", "Referrer-Policy": "no-referrer" };
+const tokenRastreioValido = (id: string) => /^[0-9a-f-]{36}$/.test(id);
+const origemRastreio = () => (variavel("CRM_ORIGIN") ?? "http://localhost:5173").replace(/\/+$/, "");
+
+function destinoClique(href: string) {
+  if (href.length > 2000 || /[\u0000-\u001f\u007f]/.test(href)) return null;
+  const url = URL.parse(href);
+  if (!url || !["https:", "http:", "mailto:"].includes(url.protocol) || url.username || url.password) return null;
+  if (/^\/api\/email\/(descadastro|clique|abertura)\/?$/.test(url.pathname)) return null;
+  return url.href;
+}
+
+async function instrumentarEmail(html: string, token: string, botao: string | null | undefined) {
+  const origem = origemRastreio();
+  const pixel = `<img src="${origem}/api/email/abertura?r=${token}" width="1" height="1" alt="" style="width:1px;height:1px;border:0">`;
+  const links = [...html.matchAll(/<a\b[^>]*>/gi)].map((a) => {
+    const attr = /\shref\s*=\s*(["'])(.*?)\1/i.exec(a[0]);
+    const href = attr?.[2]?.replace(/&amp;|&#38;/gi, "&") ?? "";
+    return { tag: a[0], at: a.index, attr, href, destino: destinoClique(href) };
+  });
+  const identificado = links.find((a) => a.destino && /\sdata-nuvox-cta(?:[\s=>])/i.test(a.tag))
+    ?? links.find((a) => a.destino && a.href === botao)
+    ?? links.find((a) => a.destino && /padding\s*:/i.test(a.tag) && /display\s*:\s*(inline-block|block)/i.test(a.tag));
+  if (identificado?.destino) {
+    const url64 = b64url(encoder.encode(identificado.destino));
+    const assinatura = b64url(await crypto.subtle.sign("HMAC", await chaveDescadastro(), encoder.encode(`clique:${token}:${url64}`)));
+    const medida = `${origem}/api/email/clique?r=${token}&amp;d=${url64}&amp;s=${assinatura}`;
+    for (const link of links.toReversed()) {
+      if (link.destino !== identificado.destino || !link.attr) continue;
+      const tag = link.tag.replace(link.attr[0], ` href="${medida}"`);
+      html = html.slice(0, link.at) + tag + html.slice(link.at + link.tag.length);
+    }
+  }
+  return /<\/body>/i.test(html) ? html.replace(/<\/body>/i, `${pixel}</body>`) : html + pixel;
+}
+
+export async function registrarAbertura(req: Request) {
+  const token = new URL(req.url).searchParams.get("r") ?? "";
+  if (tokenRastreioValido(token)) {
+    await consultar(`UPDATE campanha_email_envios SET abriu_em = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+      WHERE rastreio = ? AND abriu_em IS NULL AND status IN ('enviado','pendente')`, [token]);
+  }
+  const gif = Uint8Array.from(atob("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"), (c) => c.charCodeAt(0));
+  return new Response(gif, { headers: { ...cabecalhoRastreio, "Content-Type": "image/gif" } });
+}
+
+export async function registrarClique(req: Request) {
+  const p = new URL(req.url).searchParams;
+  const token = p.get("r") ?? "";
+  const url64 = p.get("d") ?? "";
+  const sig = p.get("s") ?? "";
+  const invalido = () => new Response("Link inválido.", { status: 404, headers: cabecalhoRastreio });
+  if (!tokenRastreioValido(token) || !/^[a-zA-Z0-9_-]{1,11000}$/.test(url64) || !/^[a-zA-Z0-9_-]{43}$/.test(sig)) return invalido();
+  const bytes = Uint8Array.from(atob(sig.replace(/-/g, "+").replace(/_/g, "/") + "="), (c) => c.charCodeAt(0));
+  if (!(await crypto.subtle.verify("HMAC", await chaveDescadastro(), bytes, encoder.encode(`clique:${token}:${url64}`)))) return invalido();
+  const destino = destinoClique(deB64url(url64));
+  if (!destino) return invalido();
+  const finalidade = req.headers.get("Sec-Purpose") ?? req.headers.get("Purpose") ?? "";
+  if (!/\bprefetch\b/i.test(finalidade)) {
+    await consultar(`UPDATE campanha_email_envios SET cliques_botao = cliques_botao + 1
+      WHERE rastreio = ? AND status IN ('enviado','pendente')`, [token]).catch(() => {
+        console.error("Falha ao contabilizar clique de campanha.");
+      });
+  }
+  return new Response(null, { status: 302, headers: { ...cabecalhoRastreio, Location: destino } });
+}
+
+async function enviarUm(d: Dest, assunto: string, corpo: string, rem: Remetente, visual?: Visual, rastreio?: string): Promise<string> {
   const m = await montar(assunto, corpo, d, rem, visual);
+  if (rastreio) m.html = await instrumentarEmail(m.html, rastreio, visual?.botaoLink);
   if (m.anexos.length) {
     // Com a logo embutida: e-mail montado por inteiro (MIME) e enviado "raw".
     const bruto = mimeComAnexos({ de: rem, para: d.email, assunto: m.assunto.slice(0, 200), texto: m.texto, html: m.html, link: m.link, anexos: m.anexos });
@@ -883,7 +951,12 @@ export async function enviarLote(campanhaId: number) {
       continue;
     }
     try {
-      const messageId = await enviarUm(p, camp.assunto, camp.corpo, rem, visual);
+      const [envio] = await consultar<{ rastreio: string }>(
+        `UPDATE campanha_email_envios SET rastreio = COALESCE(rastreio, ?) WHERE id = ? AND status = 'pendente' RETURNING rastreio`,
+        [crypto.randomUUID(), p.id],
+      );
+      if (!envio) continue;
+      const messageId = await enviarUm(p, camp.assunto, camp.corpo, rem, visual, envio.rastreio);
       await consultar(
         `UPDATE campanha_email_envios SET status = 'enviado', message_id = ?, erro = NULL, enviado_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
         [messageId, p.id],
@@ -921,6 +994,9 @@ type LinhaEnvio = {
   status: "pendente" | "enviado" | "falhou";
   erro: string | null;
   enviado_em: string | null;
+  rastreio: string | null;
+  abriu_em: string | null;
+  cliques_botao: number;
   descadastrou: number;
   produto: string | null;
   produto_cor: string | null;
@@ -928,7 +1004,7 @@ type LinhaEnvio = {
 
 async function envios(campanhaId: number | null): Promise<LinhaEnvio[]> {
   return consultar<LinhaEnvio>(
-    `SELECT e.id, e.campanha_id, e.lead_id, e.email, COALESCE(l.nome, e.nome) AS nome, e.status, e.erro, e.enviado_em,
+    `SELECT e.id, e.campanha_id, e.lead_id, e.email, COALESCE(l.nome, e.nome) AS nome, e.status, e.erro, e.enviado_em, e.rastreio, e.abriu_em, e.cliques_botao,
             EXISTS (SELECT 1 FROM email_descadastros d WHERE d.email = e.email) AS descadastrou,
             pr.nome AS produto, pr.cor AS produto_cor
        FROM campanha_email_envios e
@@ -986,6 +1062,15 @@ export async function detalheCampanha(id: number) {
     botaoLink: c.botao_link,
     criadaEm: c.criada_em,
     ...resumo(lista),
+    metricas: (() => {
+      const medidos = lista.filter((e) => e.status === "enviado" && e.rastreio);
+      return {
+        rastreados: medidos.length,
+        aberturas: medidos.filter((e) => e.abriu_em).length,
+        clicaram: medidos.filter((e) => e.cliques_botao > 0).length,
+        cliques: medidos.reduce((total, e) => total + e.cliques_botao, 0),
+      };
+    })(),
     envios: lista.map((e) => ({
       id: e.id,
       leadId: e.lead_id,

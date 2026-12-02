@@ -32,7 +32,7 @@ function negar(status: number, motivo: string) {
 }
 
 const publica = (rota: string) =>
-  rota === "/api/whatsapp/webhook" || rota === "/api/email/descadastro" || rota.startsWith("/api/integracoes/kime/");
+  rota === "/api/whatsapp/webhook" || ["/api/email/descadastro", "/api/email/abertura", "/api/email/clique"].includes(rota) || rota.startsWith("/api/integracoes/kime/");
 
 function paginaSemAcesso(status: number) {
   return new Response(

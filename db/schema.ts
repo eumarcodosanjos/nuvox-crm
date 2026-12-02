@@ -360,8 +360,12 @@ export const campanhaEmailEnvios = sqliteTable(
     status: text("status", { enum: STATUS_ENVIO }).notNull().default("pendente"),
     erro: text("erro"),
     enviado_em: text("enviado_em"),
+    rastreio: text("rastreio"),
+    abriu_em: text("abriu_em"),
+    cliques_botao: integer("cliques_botao").notNull().default(0),
   },
   (t) => [
+    uniqueIndex("campanha_email_envios_rastreio_idx").on(t.rastreio),
     index("campanha_email_envios_campanha_idx").on(t.campanha_id, t.status),
     check("campanha_email_envios_status_check", sql`${t.status} IN (${lista(STATUS_ENVIO)})`),
   ],
