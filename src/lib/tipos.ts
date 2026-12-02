@@ -103,6 +103,8 @@ export interface NovoLead {
 
 /** Corpo do PATCH /api/leads/:id: os mesmos campos do cadastro, e a etapa pode ser "perdido". */
 export type LeadEdicao = Omit<NovoLead, "negocio"> & {
+  negocioId?: number | null;
+  etapaOriginal?: Etapa | null;
   negocio: Omit<NovoLead["negocio"], "etapa"> & { etapa: Etapa };
 };
 
@@ -322,20 +324,34 @@ export interface PublicoResposta {
   porProduto: { produto: string; cor: string; n: number }[];
 }
 
-export type CanalContato = "whatsapp" | "email" | "ligacao" | "reuniao" | "outro";
+export type CanalContato = "whatsapp" | "email" | "ligacao" | "reuniao" | "demonstracao" | "outro";
 
 export interface HistoricoLead {
   criadoEm: string;
   temMais: boolean;
+  produtos: { id: number; nome: string }[];
   itens: {
     id: string;
-    canal: CanalContato;
+    canal: CanalContato | "fechamento";
     direcao: "entrada" | "saida";
     data: string;
     nota: string | null;
     minutos: number | null;
     status: string;
+    produtoId: number | null;
+    abriuEm: string | null;
+    cliques: number | null;
   }[];
   totais: { canal: CanalContato; contatos: number; minutos: number | null }[];
   fechamentos: { id: number; produto: string; fechadoEm: string; contatos: number; minutos: number | null }[];
+  oportunidades: {
+    id: number;
+    produtoId: number;
+    produto: string;
+    etapa: Etapa;
+    fechadoEm: string | null;
+    primeiroContato: string | null;
+    contatos: number;
+    minutos: number | null;
+  }[];
 }

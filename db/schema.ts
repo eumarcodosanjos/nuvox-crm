@@ -389,7 +389,8 @@ export const contatosLead = sqliteTable(
   {
     id: text("id").primaryKey().notNull(),
     lead_id: integer("lead_id").notNull().references(() => leads.id, { onDelete: "cascade" }),
-    canal: text("canal", { enum: ["ligacao", "reuniao", "email", "whatsapp", "outro"] }).notNull(),
+    canal: text("canal", { enum: ["ligacao", "reuniao", "demonstracao", "email", "whatsapp", "outro"] }).notNull(),
+    produto_id: integer("produto_id").references(() => produtos.id, { onDelete: "set null" }),
     ocorrido_em: text("ocorrido_em").notNull(),
     minutos: integer("minutos"),
     nota: text("nota"),
