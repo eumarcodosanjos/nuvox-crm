@@ -130,6 +130,53 @@ type IdentidadeSes = {
   DkimAttributes?: { Status?: string; Tokens?: string[] };
 };
 
+/* ── Crédito da AWS (estimado) ─────────────────────────────────── */
+
+/** SES cobra US$ 0,10 a cada 1.000 e-mails. A AWS não informa o saldo de crédito por API: o CRM estima. */
+const USD_POR_EMAIL = 0.1 / 1000;
+
+type CreditoSalvo = { valor: number; desde: string };
+
+/** Saldo estimado = o que a pessoa informou, menos os e-mails enviados pelo CRM desde então. */
+export async function lerCredito() {
+  const bruto = await lerConfig("email_credito");
+  let salvo: CreditoSalvo | null = null;
+  try {
+    const j = bruto ? (JSON.parse(bruto) as Partial<CreditoSalvo>) : null;
+    if (j && typeof j.valor === "number" && typeof j.desde === "string") salvo = { valor: j.valor, desde: j.desde };
+  } catch {
+    /* sem crédito informado */
+  }
+  const inicioMes = new Date().toISOString().slice(0, 8) + "01T00:00:00.000Z";
+  const [mes] = await consultar<{ n: number }>(`SELECT count(*) AS n FROM campanha_email_envios WHERE status = 'enviado' AND enviado_em >= ?`, [inicioMes]);
+  const enviadosMes = mes?.n ?? 0;
+  if (!salvo) return { informado: false as const, usdPorEmail: USD_POR_EMAIL, enviadosMes, gastoMes: enviadosMes * USD_POR_EMAIL };
+  const [r] = await consultar<{ n: number }>(`SELECT count(*) AS n FROM campanha_email_envios WHERE status = 'enviado' AND enviado_em >= ?`, [salvo.desde]);
+  const enviados = r?.n ?? 0;
+  const gasto = enviados * USD_POR_EMAIL;
+  const saldo = Math.max(0, salvo.valor - gasto);
+  return {
+    informado: true as const,
+    usdPorEmail: USD_POR_EMAIL,
+    inicial: salvo.valor,
+    desde: salvo.desde,
+    enviadosDesde: enviados,
+    gastoDesde: gasto,
+    saldo,
+    cobreEmails: Math.floor(saldo / USD_POR_EMAIL),
+    enviadosMes,
+    gastoMes: enviadosMes * USD_POR_EMAIL,
+  };
+}
+
+export async function definirCredito(corpo: unknown) {
+  const c = (corpo ?? {}) as { valor?: unknown };
+  const valor = typeof c.valor === "number" ? c.valor : Number(String(c.valor ?? "").replace(",", "."));
+  if (!Number.isFinite(valor) || valor < 0 || valor > 1_000_000) throw new ErroEmail("Informe o saldo de crédito em dólares, por exemplo 187,50.");
+  await gravarConfig("email_credito", JSON.stringify({ valor: Math.round(valor * 100) / 100, desde: new Date().toISOString() }));
+  return lerCredito();
+}
+
 export async function statusEmail() {
   const rem = await remetente();
   const configurado = !!(variavel("SES_ACCESS_KEY_ID") && variavel("SES_SECRET_ACCESS_KEY"));

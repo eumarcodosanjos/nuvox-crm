@@ -182,6 +182,7 @@ export function CampanhasEmail() {
           </button>
         </div>
       )}
+      {!id && <CreditoAws />}
       {id ? <Detalhe id={id} aoVoltar={() => abrir(null)} /> : <Lista aoAbrir={abrir} />}
       <PainelConfig aberto={config} aoMudar={setConfig} />
       {nova && (
@@ -192,6 +193,97 @@ export function CampanhasEmail() {
           }}
         />
       )}
+    </div>
+  );
+}
+
+/* ── Crédito da AWS (estimado) ─────────────────────────────────── */
+
+type CreditoEmail =
+  | { informado: false; usdPorEmail: number; enviadosMes: number; gastoMes: number }
+  | { informado: true; usdPorEmail: number; inicial: number; desde: string; enviadosDesde: number; gastoDesde: number; saldo: number; cobreEmails: number; enviadosMes: number; gastoMes: number };
+
+const dolar = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "USD" });
+const numero = (n: number) => n.toLocaleString("pt-BR");
+
+function CreditoAws() {
+  const qc = useQueryClient();
+  const { data: c } = useQuery({ queryKey: ["email", "credito"], queryFn: () => api<CreditoEmail>("email/credito"), staleTime: 60_000 });
+  const [editando, setEditando] = useState(false);
+  const [valor, setValor] = useState("");
+  const salvar = useMutation({
+    mutationFn: (v: string) => api<CreditoEmail>("email/credito", { method: "PUT", body: JSON.stringify({ valor: v }) }),
+    onSuccess: (novo) => {
+      qc.setQueryData(["email", "credito"], novo);
+      setEditando(false);
+    },
+  });
+  if (!c) return null;
+  const pct = c.informado && c.inicial > 0 ? Math.max(0, Math.min(100, (c.saldo / c.inicial) * 100)) : 0;
+  const baixo = c.informado && (c.saldo < 5 || pct < 15);
+  return (
+    <div className="flex flex-col gap-2 border border-borda bg-superficie px-4 py-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="rotulo !text-[10px]">Crédito na Amazon (estimado)</p>
+          {c.informado ? (
+            <p className={cn("num mt-0.5 text-xl font-semibold", baixo ? "text-alerta" : "text-limao")}>
+              {dolar(c.saldo)}
+              <span className="ml-2 inline-block whitespace-nowrap text-xs font-normal text-apoio">cobre ~{numero(c.cobreEmails)} e-mails</span>
+            </p>
+          ) : (
+            <p className="mt-0.5 text-sm text-apoio">Informe o saldo do seu crédito para acompanhar aqui.</p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setValor(c.informado ? c.saldo.toFixed(2).replace(".", ",") : "");
+            salvar.reset();
+            setEditando(true);
+          }}
+          className="min-h-11 shrink-0 px-2 text-xs font-semibold text-tatame hover:text-limao focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-limao"
+        >
+          {c.informado ? "Atualizar" : "Informar saldo"}
+        </button>
+      </div>
+      {c.informado && (
+        <span aria-hidden className="block h-1.5 bg-borda">
+          <span className={cn("block h-full", baixo ? "bg-alerta" : "bg-limao")} style={{ width: `${pct}%` }} />
+        </span>
+      )}
+      <p className="num text-xs text-apoio">
+        Este mês: {numero(c.enviadosMes)} e-mails ({dolar(c.gastoMes)})
+        {c.informado && ` · desde ${new Date(c.desde).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" })}: ${numero(c.enviadosDesde)} enviados`}
+      </p>
+      <Dialog open={editando} onOpenChange={setEditando}>
+        <DialogContent className="max-w-sm p-5">
+          <DialogTitle>Saldo de crédito da AWS</DialogTitle>
+          <DialogDescription>
+            Veja em AWS → Billing → Credits e digite o saldo de hoje, em dólares. O CRM desconta US$ 0,10 a cada 1.000 e-mails enviados daqui para a frente.
+          </DialogDescription>
+          <form
+            className="mt-4 flex flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              salvar.mutate(valor);
+            }}
+          >
+            <label className="flex flex-col gap-1.5">
+              <span className="rotulo">Saldo (US$)</span>
+              <input className={campo} inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} placeholder="Ex.: 187,50" autoFocus />
+            </label>
+            {salvar.isError && (
+              <p role="alert" className="border-l-2 border-alerta px-2 text-xs text-alerta">
+                {salvar.error.message}
+              </p>
+            )}
+            <button type="submit" disabled={!valor.trim() || salvar.isPending} className={botaoLimao}>
+              {salvar.isPending ? "Salvando…" : "Salvar"}
+            </button>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

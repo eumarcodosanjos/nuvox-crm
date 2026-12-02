@@ -119,6 +119,8 @@ export async function tratar(req: Request): Promise<Response> {
     if (rota === "email/abertura" && req.method === "GET") return await email.registrarAbertura(req);
     if (rota === "email/clique" && req.method === "GET") return await email.registrarClique(req);
     if (rota === "email/status" && req.method === "GET") return json(await email.statusEmail());
+    if (rota === "email/credito" && req.method === "GET") return json(await email.lerCredito());
+    if (rota === "email/credito" && req.method === "PUT") return json(await email.definirCredito(await req.json().catch(() => null)));
     if (rota === "email/remetente" && req.method === "PUT") return json(await email.definirRemetente(await req.json().catch(() => null)));
     if (rota === "email/dominio" && req.method === "POST") return json(await email.cadastrarDominio());
     if (rota === "email/producao" && req.method === "POST") return json(await email.pedirProducao(await req.json().catch(() => null)));
