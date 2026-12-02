@@ -111,7 +111,7 @@ export function editorial(p: Pecas): string {
     .join("");
   const miolo = `<tr><td bgcolor="#FFFFFF" style="background:#FFFFFF">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-<tr><td bgcolor="${fundoCab}" style="background:${fundoCab};padding:${cabecalhoEscuro ? "16px" : "28px"} 40px ${cabecalhoEscuro ? "16px" : "20px"}">${p.logo ?? nomeEscrito(p, "#111111")}</td></tr>
+<tr><td class="nx-px" bgcolor="${fundoCab}" style="background:${fundoCab};padding:${cabecalhoEscuro ? "16px" : "28px"} 40px ${cabecalhoEscuro ? "16px" : "20px"}">${p.logo ?? nomeEscrito(p, "#111111")}</td></tr>
 ${cabecalhoEscuro ? "" : `<tr><td class="nx-px" style="padding:0 40px"><div style="height:1px;line-height:1px;font-size:0;background:#ECECE8">&nbsp;</div></td></tr>`}
 <tr><td class="nx-px" style="padding:36px 40px 8px;${FONTE}">
 ${p.c.etiqueta ? `<p style="margin:0 0 14px;font-size:13px;font-weight:bold;color:${p.chave === "4" ? "#008A35" : t.forte}">${p.c.etiqueta}</p>` : ""}

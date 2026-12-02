@@ -468,7 +468,12 @@ export function validarVisual(c: { marca?: unknown; logo?: unknown; modelo?: unk
 /** Imagem da logo no e-mail (cid: no envio; data: na prévia). */
 /** Logo discreta no canto: 60% da altura de referência (22px na horizontal, 29px na empilhada). */
 function imgLogo(info: InfoMarca, origem: string, altura = Math.round((info.marca?.altura ?? 36) * 0.6)) {
-  return `<img src="${origem}" alt="${escapar(info.nome)}" height="${altura}" style="display:block;height:${altura}px;width:auto;max-width:100%;border:0;outline:none;text-decoration:none">`;
+  const img = `<img src="${origem}" alt="${escapar(info.nome)}" height="${altura}" style="display:block;height:${altura}px;width:auto;max-width:100%;border:0;outline:none;text-decoration:none">`;
+  // Modo escuro do Gmail (iPhone/Android) inverte as cores do e-mail, mas não as imagens: a logo de letra
+  // branca sumia no fundo que ficou claro (e a de letra preta, no que ficou escuro). Ela fica numa "plaquinha"
+  // com fundo travado por gradiente (que o Gmail não inverte): no modo normal some no fundo; no escuro vira um selo.
+  const cor = info.marca?.fundo === "claro" ? "#FFFFFF" : "#0B0B0B";
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:-8px -12px"><tr><td bgcolor="${cor}" style="background-color:${cor};background-image:linear-gradient(${cor},${cor});border-radius:8px;padding:8px 12px">${img}</td></tr></table>`;
 }
 
 /**
