@@ -36,18 +36,10 @@ export default function Campanhas() {
   return (
     <div className="flex flex-col gap-4 sm:gap-6">
       <div className={cn(campanhaId && "max-lg:hidden")}>
-        <CabecalhoPagina sobretitulo={<span className="rotulo">Comercial</span>} titulo="Campanhas">
-          {!email && <button
-            type="button"
-            onClick={() => setCriar("nova")}
-            className="flex min-h-11 flex-1 items-center justify-center gap-2 bg-limao px-4 font-titulo text-[12px] text-podio hover:bg-[#c4ef2d] sm:flex-none"
-          >
-            <Icone icone={Plus} className="size-4" strokeWidth={3} />
-            Nova campanha
-          </button>}
-        </CabecalhoPagina>
+        <CabecalhoPagina sobretitulo={<span className="rotulo">Comercial</span>} titulo="Campanhas" />
       </div>
       {!campanhaId && (
+        <div className="-mb-1 flex items-center gap-2 sm:-mb-3">
         <div role="tablist" aria-label="Canal" className="flex w-max border border-borda">
           {(["whatsapp", "email"] as const).map((c) => {
             const ativo = (c === "email") === email;
@@ -68,6 +60,17 @@ export default function Campanhas() {
             );
           })}
         </div>
+        {!email && (
+          <button
+            type="button"
+            onClick={() => setCriar("nova")}
+            className="ml-auto flex min-h-11 shrink-0 items-center gap-1.5 bg-limao px-3.5 text-[13px] font-bold text-podio hover:bg-[#c4ef2d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tatame"
+          >
+            <Icone icone={Plus} className="size-4" strokeWidth={3} />
+            Nova<span className="max-sm:hidden"> campanha</span>
+          </button>
+        )}
+        </div>
       )}
       {email && !campanhaId ? <CampanhasEmail /> : campanhaId ? <Detalhe id={campanhaId} aoSegundoContato={setCriar} /> : <Lista />}
       {criar && <NovaCampanha inicial={criar === "nova" ? null : criar} aoFechar={() => setCriar(null)} />}
@@ -79,7 +82,13 @@ export default function Campanhas() {
 
 function Lista() {
   const { data, isPending, isError, error, refetch } = useCampanhas();
-  if (isPending) return <SkeletonLinhas linhas={4} altura="h-24" />;
+  const [produto, setProduto] = useState<string | null>(null);
+  const produtos = useMemo(() => {
+    const m = new Map<string, string | null>();
+    for (const c of data ?? []) if (c.produto && !m.has(c.produto)) m.set(c.produto, c.produtoCor);
+    return [...m.entries()];
+  }, [data]);
+  if (isPending) return <SkeletonLinhas linhas={4} altura="h-16" />;
   if (isError) return <Erro mensagem={error.message} aoTentar={() => refetch()} />;
   if (!data.length)
     return (
@@ -88,17 +97,106 @@ function Lista() {
         respondeu.
       </Vazio>
     );
+  const lista = produto ? data.filter((c) => c.produto === produto) : data;
   return (
-    <ul className="flex flex-col gap-3">
-      {data.map((c) => (
-        <li key={c.id}>
-          <Link to={`/campanhas/${c.id}`} className="block border border-borda bg-superficie p-4 hover:border-degrau-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-limao">
-            <CabecaCampanha campanha={c} />
-            <Metricas resumo={c} className="mt-3" />
-          </Link>
-        </li>
+    <div className="flex flex-col gap-3">
+      {produtos.length > 1 && (
+        <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0" role="group" aria-label="Filtrar por produto">
+          {[null, ...produtos.map(([p]) => p)].map((p) => (
+            <button
+              key={p ?? "todas"}
+              type="button"
+              aria-pressed={produto === p}
+              onClick={() => setProduto(p)}
+              className={cn(
+                "min-h-9 shrink-0 border px-3 text-xs font-semibold",
+                produto === p ? "border-tatame text-tatame" : "border-borda text-apoio hover:text-tatame",
+              )}
+            >
+              {p ? p.replace(/^Nuvox\s+/, "").replace("Federações", "Sistemas") : "Todas"}
+            </button>
+          ))}
+        </div>
+      )}
+      <ul className="-mx-4 border-y border-borda sm:mx-0 sm:border-x">
+        {lista.map((c) => (
+          <li key={c.id} className="border-b border-borda last:border-b-0">
+            <LinhaCampanha c={c} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Data no estilo do Gmail: hora se for hoje, "30 de nov." se for este ano. */
+function dataLista(iso: string) {
+  const d = new Date(iso);
+  const tz = { timeZone: "America/Sao_Paulo" } as const;
+  const hoje = new Date();
+  if (d.toLocaleDateString("pt-BR", tz) === hoje.toLocaleDateString("pt-BR", tz)) return d.toLocaleTimeString("pt-BR", { ...tz, hour: "2-digit", minute: "2-digit" });
+  if (d.getFullYear() === hoje.getFullYear()) return d.toLocaleDateString("pt-BR", { ...tz, day: "numeric", month: "short" });
+  return d.toLocaleDateString("pt-BR", { ...tz, day: "2-digit", month: "2-digit", year: "2-digit" });
+}
+
+/** Barra do funil: respondeu, leu, entregue, enviado sem confirmação, falhou e na fila, em proporção ao total. */
+function BarraFunil({ r }: { r: ResumoCampanha }) {
+  const partes = [
+    { n: r.responderam, cor: "#D4FF3D", rotulo: "responderam" },
+    { n: Math.max(0, r.lidos - r.responderam), cor: "#9DBF2E", rotulo: "leram sem responder" },
+    { n: Math.max(0, r.entregues - Math.max(r.lidos, r.responderam)), cor: "#5C6E1E", rotulo: "receberam" },
+    { n: Math.max(0, r.enviados - Math.max(r.entregues, r.responderam)), cor: "#3A3A3A", rotulo: "enviados sem confirmação" },
+    { n: r.falhas, cor: "#FF6B4A", rotulo: "falharam" },
+    { n: r.pendentes, cor: "#1C1C1C", rotulo: "na fila" },
+  ].filter((p) => p.n > 0);
+  if (!partes.length) return null;
+  return (
+    <span aria-hidden className="mt-2 flex h-1.5 gap-0.5">
+      {partes.map((p) => (
+        <span key={p.rotulo} title={`${p.n} ${p.rotulo}`} className="block h-full" style={{ flex: p.n, background: p.cor }} />
       ))}
-    </ul>
+    </span>
+  );
+}
+
+function LinhaCampanha({ c }: { c: Campanha }) {
+  const cor = c.produtoCor ?? "#B5B5B0";
+  const inicial = (c.produto?.replace(/^Nuvox\s+/, "") || c.nome).slice(0, 1).toUpperCase();
+  return (
+    <Link
+      to={`/campanhas/${c.id}`}
+      className="flex w-full items-start gap-3 px-4 py-3 hover:bg-superficie focus-visible:bg-superficie focus-visible:outline-none"
+    >
+      <span aria-hidden className="mt-0.5 flex size-10 shrink-0 items-center justify-center text-[15px] font-bold" style={{ background: `${cor}26`, color: cor }}>
+        {inicial}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-2">
+          <span className="truncate text-[15px] font-semibold text-tatame">{c.nome}</span>
+          <span className="num ml-auto shrink-0 text-xs text-apoio">{dataLista(c.criadaEm)}</span>
+        </span>
+        <span className="block truncate text-sm text-apoio">
+          {c.modelo} · {c.total} contato{c.total === 1 ? "" : "s"}
+          {c.origemId ? " · segundo contato" : ""}
+        </span>
+        <BarraFunil r={c} />
+        <span className="num mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-apoio">
+          <span>
+            <b className="font-semibold text-tatame">{c.entregues}</b> {c.entregues === 1 ? "entregue" : "entregues"}
+          </span>
+          <span>
+            <b className="font-semibold text-tatame">{c.lidos}</b> {c.lidos === 1 ? "lido" : "lidos"}
+          </span>
+          <span>
+            <b className={cn("font-semibold", c.responderam ? "text-limao" : "text-tatame")}>{c.responderam}</b> {c.responderam === 1 ? "respondeu" : "responderam"}
+          </span>
+          {c.avancaram > 0 && <span>{c.avancaram} {c.avancaram === 1 ? "avançou" : "avançaram"}</span>}
+          {c.fechados > 0 && <span className="text-limao">{c.fechados} {c.fechados === 1 ? "fechado" : "fechados"}</span>}
+          {c.pendentes > 0 && <span>{c.pendentes} na fila</span>}
+          {c.falhas > 0 && <span className="text-alerta">{c.falhas} falh{c.falhas === 1 ? "ou" : "aram"}</span>}
+        </span>
+      </span>
+    </Link>
   );
 }
 
@@ -131,17 +229,20 @@ function Metricas({ resumo: r, className }: { resumo: ResumoCampanha; className?
     { rotulo: "Fechados", valor: r.fechados, base: r.total },
   ];
   return (
-    <dl className={cn("grid grid-cols-3 border-l border-t border-borda sm:grid-cols-6", className)}>
-      {itens.map((i) => (
-        <div key={i.rotulo} className="border-b border-r border-borda px-3 py-2">
-          <dt className="rotulo !text-[10px]">{i.rotulo}</dt>
-          <dd className="mt-0.5 flex items-baseline gap-1.5">
-            <span className={cn("num text-lg font-semibold", i.destaque && i.valor > 0 ? "text-limao" : "text-tatame")}>{i.valor}</span>
-            <span className="num text-[11px] text-apoio">{pct(i.valor, i.base)}</span>
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <div className={className}>
+      <BarraFunil r={r} />
+      <dl className="mt-2 grid grid-cols-3 divide-x divide-borda border border-borda sm:grid-cols-6 max-sm:[&>*:nth-child(n+4)]:border-t max-sm:[&>*:nth-child(4)]:border-l-0">
+        {itens.map((i) => (
+          <div key={i.rotulo} className="flex min-w-0 flex-col-reverse px-2 py-1.5 text-center">
+            <dt className="truncate text-[10px] uppercase tracking-normal text-apoio sm:tracking-[0.08em]">{i.rotulo}</dt>
+            <dd className="num">
+              <span className={cn("text-base font-semibold", i.destaque && i.valor > 0 ? "text-limao" : "text-tatame")}>{i.valor}</span>
+              <span className="ml-1 text-[11px] text-apoio">{pct(i.valor, i.base)}</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 

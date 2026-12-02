@@ -277,6 +277,9 @@ export interface Campanha extends ResumoCampanha {
   modelo: string;
   criadaEm: string;
   origemId: number | null;
+  /** Produto mais comum entre os destinatários (para a cor na lista). */
+  produto: string | null;
+  produtoCor: string | null;
 }
 
 export interface EnvioCampanha {

@@ -203,8 +203,22 @@ export async function listarCampanhas(): Promise<Campanha[]> {
     modelo: c.modelo_nome,
     criadaEm: c.criada_em,
     origemId: c.origem_id,
+    ...produtoPrincipal(todos.filter((e) => e.campanha_id === c.id)),
     ...resumo(todos.filter((e) => e.campanha_id === c.id)),
   }));
+}
+
+/** Produto que mais aparece entre os destinatários da campanha. */
+function produtoPrincipal(lista: LinhaEnvio[]) {
+  const conta = new Map<string, { n: number; cor: string | null }>();
+  for (const e of lista) {
+    if (!e.produto) continue;
+    const atual = conta.get(e.produto) ?? { n: 0, cor: e.produto_cor };
+    atual.n++;
+    conta.set(e.produto, atual);
+  }
+  const [nome, info] = [...conta.entries()].sort((a, b) => b[1].n - a[1].n)[0] ?? [null, null];
+  return { produto: nome, produtoCor: info?.cor ?? null };
 }
 
 export async function detalheCampanha(id: number): Promise<CampanhaDetalhe> {
@@ -216,6 +230,7 @@ export async function detalheCampanha(id: number): Promise<CampanhaDetalhe> {
   const lista = await envios(id);
   return {
     id: c.id,
+    ...produtoPrincipal(lista),
     nome: c.nome,
     modelo: c.modelo_nome,
     corpo: c.corpo,
