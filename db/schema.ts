@@ -379,3 +379,16 @@ export const limitesApi = sqliteTable("limites_api", {
   janela: integer("janela").notNull(),
   contagem: integer("contagem").notNull().default(0),
 });
+
+export const contatosLead = sqliteTable(
+  "contatos_lead",
+  {
+    id: text("id").primaryKey().notNull(),
+    lead_id: integer("lead_id").notNull().references(() => leads.id, { onDelete: "cascade" }),
+    canal: text("canal", { enum: ["ligacao", "reuniao", "email", "whatsapp", "outro"] }).notNull(),
+    ocorrido_em: text("ocorrido_em").notNull(),
+    minutos: integer("minutos"),
+    nota: text("nota"),
+  },
+  (t) => [index("contatos_lead_data_idx").on(t.lead_id, t.ocorrido_em)],
+);

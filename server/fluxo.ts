@@ -257,7 +257,7 @@ export async function juntarLeads(manterId: number, corpo: unknown) {
   }
   if (sets.length) await consultar(`UPDATE leads SET ${sets.join(", ")} WHERE id = ?`, [...valores, manterId]);
 
-  for (const tabela of ["negocios", "mensagens_whatsapp", "licencas", "campanha_envios", "tarefas", "campanha_email_envios"]) {
+  for (const tabela of ["negocios", "mensagens_whatsapp", "licencas", "campanha_envios", "tarefas", "campanha_email_envios", "contatos_lead"]) {
     await consultar(`UPDATE ${tabela} SET lead_id = ? WHERE lead_id = ?`, [manterId, removerId]);
   }
   await consultar(`DELETE FROM leads WHERE id = ?`, [removerId]);

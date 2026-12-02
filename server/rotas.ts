@@ -59,6 +59,7 @@ import { tratarKime } from "./kime.js";
 import * as dash from "./dashboard.js";
 import { periodoValido } from "./periodo.js";
 import * as leads from "./leads.js";
+import { historicoLead, registrarContato } from "./historicoLead.js";
 import * as pipeline from "./pipeline.js";
 import * as fluxo from "./fluxo.js";
 import * as campanhas from "./campanhas.js";
@@ -237,6 +238,23 @@ export async function tratar(req: Request): Promise<Response> {
     if (resposta) {
       if (req.method === "PATCH") return json(await fluxo.atualizarResposta(Number(resposta[1]), await req.json().catch(() => null)));
       if (req.method === "DELETE") return json(await fluxo.excluirResposta(Number(resposta[1])));
+    }
+
+    const historico = /^leads\/(\d+)\/historico$/.exec(rota);
+    if (historico) {
+      const id = Number(historico[1]);
+      if (!Number.isSafeInteger(id) || id < 1) return erro("Lead não encontrado.", 404);
+      if (req.method === "GET") {
+        const pagina = Number(url.searchParams.get("pagina") ?? 0);
+        if (!Number.isSafeInteger(pagina) || pagina < 0 || pagina > 100000) return erro("Página inválida.", 400);
+        const dados = await historicoLead(id, pagina);
+        return dados ? json(dados) : erro("Lead não encontrado.", 404);
+      }
+      if (req.method === "POST") {
+        if (!(await leads.buscarLead(id))) return erro("Lead não encontrado.", 404);
+        const salvo = await registrarContato(id, await req.json().catch(() => null));
+        return salvo ? json({ ok: true }, 201) : erro("Confira os dados do contato.", 422);
+      }
     }
 
     const lead = /^leads\/(\d+)$/.exec(rota);

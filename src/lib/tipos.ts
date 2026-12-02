@@ -321,3 +321,21 @@ export interface PublicoResposta {
   porTemperatura: { temperatura: string; n: number }[];
   porProduto: { produto: string; cor: string; n: number }[];
 }
+
+export type CanalContato = "whatsapp" | "email" | "ligacao" | "reuniao" | "outro";
+
+export interface HistoricoLead {
+  criadoEm: string;
+  temMais: boolean;
+  itens: {
+    id: string;
+    canal: CanalContato;
+    direcao: "entrada" | "saida";
+    data: string;
+    nota: string | null;
+    minutos: number | null;
+    status: string;
+  }[];
+  totais: { canal: CanalContato; contatos: number; minutos: number | null }[];
+  fechamentos: { id: number; produto: string; fechadoEm: string; contatos: number; minutos: number | null }[];
+}

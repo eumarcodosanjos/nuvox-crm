@@ -1,3 +1,4 @@
+import { HistoricoContatos } from "./HistoricoContatos";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -234,6 +235,8 @@ export function NovoLeadDialog({
             />
           </div>
         )}
+
+        {edicao && carregado && <HistoricoContatos key={carregado.id} leadId={carregado.id} />}
 
         {edicao && !carregado ? (
           <div className="mt-6">
