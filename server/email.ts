@@ -408,7 +408,7 @@ export function validarVisual(c: { marca?: unknown; botaoTexto?: unknown; botaoL
 
 /** Imagem da logo no e-mail (cid: no envio; data: na prévia). */
 function imgLogo(info: InfoMarca, origem: string, altura = 36) {
-  return `<img src="${origem}" alt="${escapar(info.nome)}" height="${altura}" style="display:block;height:${altura}px;width:auto;max-width:260px;border:0;outline:none;text-decoration:none">`;
+  return `<img src="${origem}" alt="${escapar(info.nome)}" height="${altura}" style="display:block;height:${altura}px;width:auto;max-width:100%;border:0;outline:none;text-decoration:none">`;
 }
 
 /**
