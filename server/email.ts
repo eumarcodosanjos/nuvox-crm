@@ -767,33 +767,69 @@ export async function enviarTeste(corpo: unknown) {
 
 /* ── Campanhas ─────────────────────────────────────────────────── */
 
+async function publicoEmail(produtoId: number | null) {
+  return consultar<{ id: number; nome: string; email: string }>(
+    `SELECT l.id, l.nome, lower(trim(l.email)) AS email FROM leads l
+      WHERE l.email IS NOT NULL AND (l.aceita_marketing IS NULL OR l.aceita_marketing <> 0)
+        AND NOT EXISTS (SELECT 1 FROM email_descadastros d WHERE d.email = lower(trim(l.email)))
+        AND (? IS NULL OR EXISTS (SELECT 1 FROM negocios n WHERE n.lead_id = l.id AND n.produto_id = ?))
+      ORDER BY l.created_at DESC, l.id DESC`,
+    [produtoId, produtoId],
+  ).then((leads) => {
+    const unicos = new Map<string, { id: number; nome: string; email: string }>();
+    for (const lead of leads) {
+      if (EMAIL_VALIDO.test(lead.email) && !unicos.has(lead.email)) unicos.set(lead.email, lead);
+    }
+    return [...unicos.values()];
+  });
+}
+
+export async function contarPublicoEmail(produto: unknown) {
+  const id = produto == null || produto === "" ? null : Number(produto);
+  if (id != null && (!Number.isSafeInteger(id) || id < 1)) throw new ErroEmail("Produto inválido.");
+  const leads = await publicoEmail(id);
+  return { disponiveis: leads.length, exemplo: leads[0]?.id ?? null, limite: MAX_DESTINATARIOS };
+}
+
 export async function criarCampanha(corpo: unknown) {
-  const c = (corpo ?? {}) as { nome?: unknown; assunto?: unknown; corpo?: unknown; leadIds?: unknown; marca?: unknown; botaoTexto?: unknown; botaoLink?: unknown };
+  const c = (corpo ?? {}) as { nome?: unknown; assunto?: unknown; corpo?: unknown; leadIds?: unknown; quantidade?: unknown; produtoId?: unknown; marca?: unknown; botaoTexto?: unknown; botaoLink?: unknown };
   const nome = typeof c.nome === "string" ? c.nome.trim().slice(0, 80) : "";
   if (!nome) throw new ErroEmail("Dê um nome para a campanha.");
   const { assunto, corpo: texto } = validarMensagem(c);
   const visual = validarVisual(c);
   await remetenteObrigatorio();
-  const ids = [...new Set((Array.isArray(c.leadIds) ? c.leadIds : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
-  if (!ids.length) throw new ErroEmail("Escolha pelo menos um lead.");
-  if (ids.length > MAX_DESTINATARIOS) throw new ErroEmail(`No máximo ${MAX_DESTINATARIOS} leads por campanha.`);
-
-  const leads = await consultar<{ id: number; nome: string; email: string | null }>(
-    `SELECT id, nome, email FROM leads WHERE id IN (SELECT value FROM json_each(?)) AND (aceita_marketing IS NULL OR aceita_marketing <> 0)`,
-    [JSON.stringify(ids)],
-  );
-  const bloqueados = new Set(
-    (await consultar<{ email: string }>(`SELECT email FROM email_descadastros`)).map((d) => d.email),
-  );
-  // Um envio por endereço: e-mail compartilhado (secretaria, federação) recebe uma vez só.
   const porEmail = new Map<string, { id: number; nome: string }>();
   let semEmail = 0;
   let descadastrados = 0;
-  for (const l of leads) {
-    const e = l.email ? normalizar(l.email) : "";
-    if (!EMAIL_VALIDO.test(e)) semEmail++;
-    else if (bloqueados.has(e)) descadastrados++;
-    else if (!porEmail.has(e)) porEmail.set(e, { id: l.id, nome: l.nome });
+  let repetidos = 0;
+  if (c.quantidade !== undefined) {
+    const qtd = c.quantidade;
+    const produto = c.produtoId == null ? null : Number(c.produtoId);
+    if (typeof qtd !== "number" || !Number.isSafeInteger(qtd) || qtd < 1 || qtd > MAX_DESTINATARIOS) {
+      throw new ErroEmail(`Escolha de 1 a ${MAX_DESTINATARIOS} destinatários.`);
+    }
+    if (produto != null && (!Number.isSafeInteger(produto) || produto < 1)) throw new ErroEmail("Produto inválido.");
+    const leads = await publicoEmail(produto);
+    if (leads.length < qtd) throw new ErroEmail(`Agora há ${leads.length} e-mails disponíveis. Ajuste a quantidade.`);
+    for (const lead of leads.slice(0, qtd)) porEmail.set(lead.email, lead);
+  } else {
+    const ids = [...new Set((Array.isArray(c.leadIds) ? c.leadIds : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+    if (!ids.length) throw new ErroEmail("Escolha pelo menos um lead.");
+    if (ids.length > MAX_DESTINATARIOS) throw new ErroEmail(`No máximo ${MAX_DESTINATARIOS} leads por campanha.`);
+    const leads = await consultar<{ id: number; nome: string; email: string | null }>(
+      `SELECT id, nome, email FROM leads WHERE id IN (SELECT value FROM json_each(?)) AND (aceita_marketing IS NULL OR aceita_marketing <> 0)`,
+      [JSON.stringify(ids)],
+    );
+    const bloqueados = new Set(
+      (await consultar<{ email: string }>(`SELECT email FROM email_descadastros`)).map((d) => d.email),
+    );
+    for (const l of leads) {
+      const e = l.email ? normalizar(l.email) : "";
+      if (!EMAIL_VALIDO.test(e)) semEmail++;
+      else if (bloqueados.has(e)) descadastrados++;
+      else if (!porEmail.has(e)) porEmail.set(e, { id: l.id, nome: l.nome });
+    }
+    repetidos = leads.length - semEmail - descadastrados - porEmail.size;
   }
   if (!porEmail.size) throw new ErroEmail("Nenhum dos leads escolhidos tem e-mail válido (ou todos se descadastraram).");
 
@@ -809,7 +845,7 @@ export async function criarCampanha(corpo: unknown) {
       bloco.flatMap(([email, l]) => [nova!.id, l.id, email, l.nome]),
     );
   }
-  return { id: nova!.id, destinatarios: porEmail.size, semEmail, descadastrados, repetidos: leads.length - semEmail - descadastrados - porEmail.size };
+  return { id: nova!.id, destinatarios: porEmail.size, semEmail, descadastrados, repetidos };
 }
 
 export async function enviarLote(campanhaId: number) {
