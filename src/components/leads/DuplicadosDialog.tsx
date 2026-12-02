@@ -19,7 +19,7 @@ export function DuplicadosDialog({ aberto, aoMudar }: { aberto: boolean; aoMudar
   const { data, isPending, isError, error } = useDuplicados(aberto);
   return (
     <Dialog open={aberto} onOpenChange={aoMudar}>
-      <DialogContent className="flex max-h-[92vh] max-w-2xl flex-col p-5 sm:p-6">
+      <DialogContent className="flex max-w-2xl flex-col overflow-hidden p-5 sm:p-6">
         <DialogTitle>Leads duplicados</DialogTitle>
         <DialogDescription>
           Marque o lead que fica e junte. O outro é removido e tudo dele (negócios, conversas, licenças) passa para o que ficou.

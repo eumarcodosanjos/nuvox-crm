@@ -546,7 +546,7 @@ function NovaCampanha({ inicial, aoFechar }: { inicial: Inicial | null; aoFechar
 
   return (
     <Dialog open onOpenChange={(v) => !v && !progresso && aoFechar()}>
-      <DialogContent className="flex max-h-[92vh] max-w-2xl flex-col p-5 sm:p-6">
+      <DialogContent className="flex max-w-2xl flex-col overflow-hidden p-5 sm:p-6">
         <DialogTitle>{inicial ? "Segundo contato" : "Nova campanha"}</DialogTitle>
         <DialogDescription>
           {passo === 1
@@ -718,6 +718,15 @@ function NovaCampanha({ inicial, aoFechar }: { inicial: Inicial | null; aoFechar
               className="min-h-11 border border-borda px-4 text-xs font-semibold uppercase tracking-rotulo text-tatame hover:border-tatame disabled:opacity-50"
             >
               Voltar
+            </button>
+          )}
+          {passo === 1 && (
+            <button
+              type="button"
+              onClick={aoFechar}
+              className="min-h-11 border border-borda px-4 text-xs font-semibold uppercase tracking-rotulo text-tatame hover:border-tatame"
+            >
+              Cancelar
             </button>
           )}
           {passo === 1 ? (

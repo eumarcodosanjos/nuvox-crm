@@ -69,7 +69,7 @@ export function LinkWhatsapp({ aberto, aoMudar }: { aberto: boolean; aoMudar: (v
 
   return (
     <Dialog open={aberto} onOpenChange={aoMudar}>
-      <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto p-5 sm:p-6">
+      <DialogContent className="max-w-2xl overflow-y-auto p-5 sm:p-6">
         <DialogTitle>Link e QR Code do WhatsApp</DialogTitle>
         <DialogDescription>
           Quem chega por aqui escreve primeiro, então a conversa não custa nada. Com o nome do produto na mensagem, o lead já entra no Pipeline com ele.

@@ -297,7 +297,7 @@ function PainelConfig({ aberto, aoMudar }: { aberto: boolean; aoMudar: (v: boole
         aoMudar(v);
       }}
     >
-      <DialogContent className="flex max-h-[92vh] max-w-2xl flex-col p-5 sm:p-6">
+      <DialogContent className="flex max-w-2xl flex-col overflow-hidden p-5 sm:p-6">
         <DialogTitle>E-mail pelo Amazon SES</DialogTitle>
         <DialogDescription>O CRM envia direto pela sua conta da AWS. Siga os passos na ordem.</DialogDescription>
         <div className="mt-4 flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto text-sm">
@@ -888,7 +888,7 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
 
   return (
     <Dialog open onOpenChange={(v) => !v && !progresso && aoFechar()}>
-      <DialogContent className="flex max-h-[92vh] max-w-2xl flex-col p-5 sm:p-6">
+      <DialogContent className="flex max-w-2xl flex-col overflow-hidden p-5 sm:p-6">
         <DialogTitle>Nova campanha de e-mail</DialogTitle>
         <DialogDescription>
           {passo === 1
@@ -1106,6 +1106,11 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
           {passo === 2 && (
             <button type="button" className={botaoBorda} onClick={() => setPasso(1)} disabled={!!progresso}>
               Voltar
+            </button>
+          )}
+          {passo === 1 && (
+            <button type="button" className={botaoBorda} onClick={() => aoFechar()}>
+              Cancelar
             </button>
           )}
           {passo === 1 ? (

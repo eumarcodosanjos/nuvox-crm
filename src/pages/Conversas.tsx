@@ -292,7 +292,7 @@ export default function Conversas() {
       <NovaConversa aberta={novaAberta} aoMudar={setNovaAberta} sufixo={sufixo} />
       <LinkWhatsapp aberto={linkAberto} aoMudar={setLinkAberto} />
       <Dialog open={statusAberto} onOpenChange={setStatusAberto}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto p-0">
+        <DialogContent className="max-w-2xl overflow-y-auto p-0">
           <DialogTitle className="sr-only">Status do WhatsApp</DialogTitle>
           <DialogDescription className="sr-only">Situação da ligação com a Meta, menu automático e avisos.</DialogDescription>
           <PainelIntegracao aberto={statusAberto} />
@@ -542,7 +542,7 @@ function Conversa({
         {ficha}
       </aside>
       <Dialog open={fichaAberta} onOpenChange={setFichaAberta}>
-        <DialogContent className="max-h-[92vh] max-w-sm overflow-y-auto p-5">
+        <DialogContent className="max-w-sm overflow-y-auto p-5">
           <DialogTitle className="sr-only">Ficha do lead</DialogTitle>
           <DialogDescription className="sr-only">Dados, etapa, tarefa e histórico do lead.</DialogDescription>
           {ficha}
