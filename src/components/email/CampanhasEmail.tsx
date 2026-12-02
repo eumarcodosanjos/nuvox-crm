@@ -41,7 +41,7 @@ type EnvioEmail = {
   produto: string | null;
   produtoCor: string | null;
 };
-type DetalheEmail = CampanhaEmail & { corpo: string; modelo: ModeloEmail; conteudo: ConteudoModelo | null; logo: string | null; marca: string | null; botaoTexto: string | null; botaoLink: string | null; envios: EnvioEmail[] };
+type DetalheEmail = CampanhaEmail & { metricas?: { rastreados: number; aberturas: number; clicaram: number; cliques: number }; corpo: string; modelo: ModeloEmail; conteudo: ConteudoModelo | null; logo: string | null; marca: string | null; botaoTexto: string | null; botaoLink: string | null; envios: EnvioEmail[] };
 type MarcaEmail = { chave: string; nome: string; cor: string; fundo: "escuro" | "claro"; logoId: string | null; logo: string | null };
 type LogoEmail = { id: string; nome: string; marca: string; fundo: "escuro" | "claro"; altura: number; enviada: boolean; logo: string };
 type VisualEmail = { marca: string; logo: string; botaoTexto: string; botaoLink: string };
@@ -658,7 +658,7 @@ function Numeros({ r, className }: { r: ResumoEmail; className?: string }) {
 
 function Detalhe({ id, aoVoltar }: { id: number; aoVoltar: () => void }) {
   const qc = useQueryClient();
-  const { data: c, isPending, isError, error, refetch } = useQuery({ queryKey: ["email", "campanhas", id], queryFn: () => api<DetalheEmail>(`email/campanhas/${id}`) });
+  const { data: c, isPending, isError, error, refetch } = useQuery({ queryKey: ["email", "campanhas", id], queryFn: () => api<DetalheEmail>(`email/campanhas/${id}`), refetchInterval: 30_000 });
   const [progresso, setProgresso] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const previa = usePrevia(
@@ -722,6 +722,27 @@ function Detalhe({ id, aoVoltar }: { id: number; aoVoltar: () => void }) {
         </p>
       </div>
       <Numeros r={c} />
+      <section aria-label="Aberturas e cliques" className="space-y-2">
+        {c.metricas?.rastreados ? (
+          <>
+            <dl className="grid grid-cols-3 divide-x divide-borda border border-borda text-center">
+              <div className="px-1 py-2">
+                <dt className="text-xs text-apoio">Taxa de abertura</dt>
+                <dd className="num font-semibold text-limao">{(c.metricas.aberturas / c.metricas.rastreados).toLocaleString("pt-BR", { style: "percent", maximumFractionDigits: 1 })}</dd>
+              </div>
+              <div className="px-1 py-2">
+                <dt className="text-xs text-apoio">Cliques no botão</dt>
+                <dd className="num font-semibold">{c.metricas.cliques}</dd>
+              </div>
+              <div className="px-1 py-2">
+                <dt className="text-xs text-apoio">Pessoas que clicaram</dt>
+                <dd className="num font-semibold">{c.metricas.clicaram}</dd>
+              </div>
+            </dl>
+            <p className="text-xs text-apoio">{c.metricas.aberturas} aberturas únicas em {c.metricas.rastreados} envios rastreados. Aberturas e cliques podem incluir atividade automática dos aplicativos de e-mail.</p>
+          </>
+        ) : <p className="text-xs text-apoio">{c.enviados ? "Esses envios foram feitos sem rastreamento de aberturas e cliques." : "Aberturas e cliques aparecem após o envio."}</p>}
+      </section>
       {(progresso || erro) && (
         <p role={erro ? "alert" : "status"} className={cn("border-l-2 px-3 text-sm", erro ? "border-alerta text-alerta" : "border-limao text-tatame")}>
           {erro ?? progresso}

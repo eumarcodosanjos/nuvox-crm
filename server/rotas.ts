@@ -116,6 +116,8 @@ export async function tratar(req: Request): Promise<Response> {
     }
     // E-mail (Amazon SES). O descadastro é público: o link vai no e-mail e o Gmail/Yahoo fazem POST de um clique.
     if (rota === "email/descadastro" && (req.method === "GET" || req.method === "POST")) return await email.descadastro(req);
+    if (rota === "email/abertura" && req.method === "GET") return await email.registrarAbertura(req);
+    if (rota === "email/clique" && req.method === "GET") return await email.registrarClique(req);
     if (rota === "email/status" && req.method === "GET") return json(await email.statusEmail());
     if (rota === "email/remetente" && req.method === "PUT") return json(await email.definirRemetente(await req.json().catch(() => null)));
     if (rota === "email/dominio" && req.method === "POST") return json(await email.cadastrarDominio());
