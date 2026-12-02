@@ -462,7 +462,8 @@ export function validarVisual(c: { marca?: unknown; logo?: unknown; botaoTexto?:
 }
 
 /** Imagem da logo no e-mail (cid: no envio; data: na prévia). */
-function imgLogo(info: InfoMarca, origem: string, altura = info.marca?.altura ?? 36) {
+/** Logo discreta no canto: 60% da altura de referência (22px na horizontal, 29px na empilhada). */
+function imgLogo(info: InfoMarca, origem: string, altura = Math.round((info.marca?.altura ?? 36) * 0.6)) {
   return `<img src="${origem}" alt="${escapar(info.nome)}" height="${altura}" style="display:block;height:${altura}px;width:auto;max-width:100%;border:0;outline:none;text-decoration:none">`;
 }
 
@@ -475,18 +476,18 @@ function modeloMarca(info: InfoMarca, conteudoHtml: string, visual: Visual, logo
   const faixa = escuro ? "#0A0A0A" : "#FFFFFF";
   const topo = logo
     ? logo
-    : `<span style="font-family:Arial,Helvetica,sans-serif;font-size:20px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:${escuro ? "#FFFFFF" : "#0A0A0A"}">${escapar(info.nome)}</span>`;
+    : `<span style="font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:${escuro ? "#FFFFFF" : "#0A0A0A"}">${escapar(info.nome)}</span>`;
   const botao =
     visual.botaoTexto && visual.botaoLink
-      ? `<tr><td bgcolor="#FFFFFF" style="background:#FFFFFF;padding:8px 32px 36px"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#D4FF3D" style="background:#D4FF3D"><a href="${escapar(visual.botaoLink)}" style="display:inline-block;padding:14px 26px;font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:bold;color:#0A0A0A;text-decoration:none">${escapar(visual.botaoTexto)}</a></td></tr></table></td></tr>`
+      ? `<tr><td bgcolor="#FFFFFF" style="background:#FFFFFF;padding:8px 28px 32px"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#D4FF3D" style="background:#D4FF3D"><a href="${escapar(visual.botaoLink)}" style="display:inline-block;padding:12px 22px;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:bold;color:#0A0A0A;text-decoration:none">${escapar(visual.botaoTexto)}</a></td></tr></table></td></tr>`
       : `<tr><td bgcolor="#FFFFFF" style="background:#FFFFFF;height:24px;line-height:24px;font-size:0">&nbsp;</td></tr>`;
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>${escapar(info.nome)}</title></head>
 <body style="margin:0;padding:0;background:#F2F2F0">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F2F2F0" style="background:#F2F2F0"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px">
-<tr><td bgcolor="${faixa}" style="background:${faixa};padding:24px 32px">${topo}</td></tr>
-<tr><td bgcolor="${info.cor}" style="background:${info.cor};height:4px;line-height:4px;font-size:0">&nbsp;</td></tr>
-<tr><td bgcolor="#FFFFFF" style="background:#FFFFFF;padding:32px 32px 8px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.6;color:#141414">${conteudoHtml}</td></tr>
+<tr><td bgcolor="${faixa}" style="background:${faixa};padding:14px 28px">${topo}</td></tr>
+<tr><td bgcolor="${info.cor}" style="background:${info.cor};height:3px;line-height:3px;font-size:0">&nbsp;</td></tr>
+<tr><td bgcolor="#FFFFFF" style="background:#FFFFFF;padding:28px 28px 4px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.65;color:#1F1F1F">${conteudoHtml}</td></tr>
 ${botao}
 </table>
 ${rodape}
