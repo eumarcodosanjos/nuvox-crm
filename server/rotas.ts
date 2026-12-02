@@ -59,7 +59,7 @@ import { tratarKime } from "./kime.js";
 import * as dash from "./dashboard.js";
 import { periodoValido } from "./periodo.js";
 import * as leads from "./leads.js";
-import { historicoLead, registrarContato } from "./historicoLead.js";
+import { adicionarOportunidade, historicoLead, registrarContato } from "./historicoLead.js";
 import * as pipeline from "./pipeline.js";
 import * as fluxo from "./fluxo.js";
 import * as campanhas from "./campanhas.js";
@@ -250,7 +250,10 @@ export async function tratar(req: Request): Promise<Response> {
       if (req.method === "GET") {
         const pagina = Number(url.searchParams.get("pagina") ?? 0);
         if (!Number.isSafeInteger(pagina) || pagina < 0 || pagina > 100000) return erro("Página inválida.", 400);
-        const dados = await historicoLead(id, pagina);
+        const filtro = url.searchParams.get("produto");
+        const produto = filtro == null ? null : Number(filtro);
+        if (produto != null && (!Number.isSafeInteger(produto) || produto < 1)) return erro("Produto inválido.", 400);
+        const dados = await historicoLead(id, pagina, produto);
         return dados ? json(dados) : erro("Lead não encontrado.", 404);
       }
       if (req.method === "POST") {
@@ -258,6 +261,16 @@ export async function tratar(req: Request): Promise<Response> {
         const salvo = await registrarContato(id, await req.json().catch(() => null));
         return salvo ? json({ ok: true }, 201) : erro("Confira os dados do contato.", 422);
       }
+    }
+
+    const oportunidade = /^leads\/(\d+)\/oportunidades$/.exec(rota);
+    if (oportunidade && req.method === "POST") {
+      const id = Number(oportunidade[1]);
+      const corpo = (await req.json().catch(() => null)) as { produtoId?: number } | null;
+      const produto = corpo?.produtoId;
+      if (!produto || !Number.isSafeInteger(produto) || produto < 1) return erro("Escolha um produto.", 422);
+      if (!Number.isSafeInteger(id) || !(await leads.buscarLead(id))) return erro("Lead não encontrado.", 404);
+      return await adicionarOportunidade(id, produto) ? json({ ok: true }, 201) : erro("Produto não encontrado.", 422);
     }
 
     const lead = /^leads\/(\d+)$/.exec(rota);

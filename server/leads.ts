@@ -286,6 +286,26 @@ export async function atualizarLead(id: number, corpo: unknown): Promise<LeadDet
   const [produto] = await consultar<{ id: number }>(`SELECT id FROM produtos WHERE id = ?`, [l.negocio.produto_id]);
   if (!produto) throw new ErroValidacao({ produto_id: "Produto não encontrado." });
 
+  const edicao = corpo as { negocioId?: number | null; etapaOriginal?: Etapa | null };
+  let negocio = atual.negocio;
+  if (edicao.negocioId !== undefined) {
+    const [selecionado] = await consultar<{ id: number; produto_id: number; etapa: Etapa }>(
+      `SELECT id, produto_id, etapa FROM negocios
+        WHERE lead_id = ? AND ((? IS NOT NULL AND id = ?) OR (? IS NULL AND produto_id = ?))
+        ORDER BY created_at DESC, id DESC LIMIT 1`,
+      [id, edicao.negocioId, edicao.negocioId, edicao.negocioId, l.negocio.produto_id],
+    );
+    if (edicao.negocioId != null && !selecionado) throw new ErroValidacao({ produto_id: "Oportunidade não encontrada." });
+    negocio = selecionado ? { ...l.negocio, ...selecionado } : null;
+  }
+  if (negocio && negocio.produto_id !== l.negocio.produto_id) {
+    const [duplicado] = await consultar(
+      "SELECT id FROM negocios WHERE lead_id = ? AND produto_id = ? AND id <> ? LIMIT 1",
+      [id, l.negocio.produto_id, negocio.id],
+    );
+    if (duplicado) throw new ErroValidacao({ produto_id: "Este lead já tem uma oportunidade para esse produto." });
+  }
+
   await consultar(
     `UPDATE leads
         SET nome = ?, organizacao = ?, tipo = ?, origem = ?, telefone = ?, email = ?, observacoes = ?,
@@ -296,12 +316,14 @@ export async function atualizarLead(id: number, corpo: unknown): Promise<LeadDet
      l.qtd_alunos ?? null, id],
   );
 
-  if (atual.negocio) {
+  if (negocio) {
     await consultar(
       `UPDATE negocios SET produto_id = ?, valor_implantacao = ?, valor_mensal = ?, valor_avulso = ? WHERE id = ?`,
-      [l.negocio.produto_id, l.negocio.valor_implantacao, l.negocio.valor_mensal, l.negocio.valor_avulso, atual.negocio.id],
+      [l.negocio.produto_id, l.negocio.valor_implantacao, l.negocio.valor_mensal, l.negocio.valor_avulso, negocio.id],
     );
-    if (atual.negocio.etapa !== l.negocio.etapa) await moverNegocio(atual.negocio.id, l.negocio.etapa);
+    if (negocio.etapa !== l.negocio.etapa && edicao.etapaOriginal !== l.negocio.etapa) {
+      await moverNegocio(negocio.id, l.negocio.etapa);
+    }
   } else {
     await consultar(
       `INSERT INTO negocios (lead_id, produto_id, etapa, valor_implantacao, valor_mensal, valor_avulso, fechado_em)

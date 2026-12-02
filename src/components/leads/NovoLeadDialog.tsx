@@ -33,6 +33,8 @@ const vazio = {
   tipo: "" as TipoLead | "",
   origem: "" as Origem | "",
   produtoId: null as number | null,
+  negocioId: null as number | null,
+  etapaOriginal: null as Etapa | null,
   etapa: "novo" as Etapa,
   implantacao: "",
   mensal: "",
@@ -62,6 +64,8 @@ function deDetalhe(d: LeadDetalhe): typeof vazio {
     tipo: d.tipo,
     origem: d.origem,
     produtoId: d.negocio?.produto_id ?? null,
+    negocioId: d.negocio?.id ?? null,
+    etapaOriginal: d.negocio?.etapa ?? null,
     etapa: d.negocio?.etapa ?? "novo",
     implantacao: paraCampo(d.negocio?.valor_implantacao ?? 0),
     mensal: paraCampo(d.negocio?.valor_mensal ?? 0),
@@ -178,6 +182,7 @@ export function NovoLeadDialog({
     }
 
     const lead: LeadEdicao = {
+      ...(edicao && { negocioId: f.negocioId, etapaOriginal: f.etapaOriginal }),
       nome: f.nome,
       organizacao: f.organizacao || null,
       tipo: f.tipo as TipoLead,
