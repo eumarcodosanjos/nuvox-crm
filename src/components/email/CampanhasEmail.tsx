@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Check, Copy, MailCheck, MailX, Plus, RotateCcw, Send, Settings, TriangleAlert } from "lucide-react";
@@ -73,7 +73,7 @@ function PreviaHtml({ html, altura = 420, ajustar = false }: { html: string; alt
         if (doc) setAlt(Math.max(200, doc.body.scrollHeight + 8));
       }}
       style={{ height: ajustar ? alt : altura }}
-      className="w-full border-0 bg-white"
+      className="block w-full min-w-0 border-0 bg-white"
     />
   );
 }
@@ -786,6 +786,31 @@ function corpoDaCampanha(texto: string, formato: "texto" | "html", temLogo: bool
   return /<body\b[^>]*>/i.test(html) ? html.replace(/<body\b[^>]*>/i, (tag) => tag + topo) : topo + html;
 }
 
+/** Busca o fundo mais próximo do local onde a logo será inserida. */
+function fundoDaLogo(html: string): "claro" | "escuro" {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  let no = walker.nextNode();
+  while (no && !/\{logo\}/i.test(no.textContent ?? "")) no = walker.nextNode();
+  const cor = doc.createElement("canvas").getContext("2d");
+  if (!cor) return "claro";
+  for (let el: HTMLElement | null = no?.parentElement ?? doc.body; el; el = el.parentElement) {
+    const estilo = (el as HTMLElement).style;
+    const fundo = estilo?.backgroundColor || el.getAttribute("bgcolor");
+    if (!fundo) continue;
+    cor.fillStyle = "rgba(0, 0, 0, 0)";
+    cor.fillStyle = fundo;
+    const hex = /^#([0-9a-f]{6})$/i.exec(cor.fillStyle);
+    if (!hex) continue;
+    const rgb = hex[1]!.match(/../g)!.map((x) => {
+      const c = Number.parseInt(x, 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * rgb[0]! + 0.7152 * rgb[1]! + 0.0722 * rgb[2]! > 0.179 ? "claro" : "escuro";
+  }
+  return "claro";
+}
+
 function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }) {
   const qc = useQueryClient();
   const { data: produtos } = useProdutos();
@@ -794,14 +819,20 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
   const [assunto, setAssunto] = useState("");
   const [texto, setTexto] = useState("");
   const [formato, setFormato] = useState<"texto" | "html">("texto");
-  const [logo, setLogo] = useState("");
+  const { data: marcas } = useMarcas();
+  const [marca, setMarca] = useState("");
   const [produto, setProduto] = useState("");
   const [quantidade, setQuantidade] = useState("");
-  const [verPrevia, setVerPrevia] = useState(false);
   const [destinoTeste, setDestinoTeste] = useState<string | null>(null);
   const [progresso, setProgresso] = useState("");
   const [revisar, setRevisar] = useState(false);
-  const logoAtual = logos?.find((l) => l.id === logo);
+  const fundo = useMemo(() => formato === "html" ? fundoDaLogo(texto) : "claro", [formato, texto]);
+  const marcaAtual = marcas?.find((m) => m.chave === marca);
+  const daMarca = logos?.filter((l) => l.marca === marca) ?? [];
+  const logoAtual = daMarca.find((l) => l.fundo === fundo && l.id === marcaAtual?.logoId)
+    ?? daMarca.find((l) => l.fundo === fundo)
+    ?? daMarca.find((l) => l.id === marcaAtual?.logoId)
+    ?? daMarca[0];
   const corpo = corpoDaCampanha(texto, formato, !!logoAtual);
   const publico = useQuery({
     queryKey: ["email", "publico", produto],
@@ -814,7 +845,7 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
   const mensagem = { assunto: assunto.trim(), corpo, marca: logoAtual?.marca ?? "", logo: logoAtual?.id ?? "" };
   const corpoGrande = mensagem.corpo.length > 200000;
   const pronta = !!mensagem.assunto && !!mensagem.corpo && !corpoGrande;
-  const previa = usePrevia({ ...mensagem, leadId: publico.data?.exemplo ?? undefined }, verPrevia && pronta);
+  const previa = usePrevia({ ...mensagem, leadId: publico.data?.exemplo ?? undefined }, !!corpo && !corpoGrande);
   const para = destinoTeste ?? status.data?.remetente?.email ?? "";
   const teste = useMutation({
     mutationFn: () => api("email/teste", {
@@ -850,7 +881,7 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
     setTexto([c.titulo, c.subtitulo, corpo, ...c.beneficios.map(({ t, d }) => `• ${t}${d ? `: ${d}` : ""}`), c.fechamentoTitulo, c.fechamentoTexto, c.assinatura].filter(Boolean).join("\n\n"));
     setProduto(/^\d+$/.test(pronto.marca) ? pronto.marca : "");
     setQuantidade("");
-    setLogo(logos?.find((l) => l.marca === pronto.marca)?.id ?? "");
+    setMarca(pronto.marca);
   }
 
   return (
@@ -858,7 +889,7 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
       <DialogContent className="flex max-w-2xl flex-col overflow-hidden p-5 sm:p-6">
         <DialogTitle>Nova campanha de e-mail</DialogTitle>
         <DialogDescription className="sr-only">Escreva a mensagem e escolha os destinatários.</DialogDescription>
-        <div className="mt-4 min-h-0 flex-1 overflow-y-auto">
+        <div className="mt-4 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
           {revisar ? (
             <div className="space-y-2 text-sm">
               <p className="font-semibold">Enviar para {qtd} {qtd === 1 ? "endereço" : "endereços"}?</p>
@@ -886,14 +917,15 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
               <label className="grid gap-1 text-sm">Mensagem
                 <textarea className={cn(campo, "min-h-36 py-2", formato === "html" && "font-mono")}
                   rows={6} value={texto} maxLength={190000} onChange={(e) => setTexto(e.target.value)}
+                  onPaste={(e) => { if (ehHtml(e.clipboardData.getData("text/plain"))) setFormato("html"); }}
                   placeholder={formato === "html" ? "Cole seu HTML" : "Escreva ou cole o texto do e-mail"} />
               </label>
               {corpoGrande && <p role="alert" className="text-sm text-alerta">A mensagem passou do limite de tamanho.</p>}
               <div className="flex items-end gap-2">
                 <label className="grid min-w-0 flex-1 gap-1 text-sm">Logo
-                  <select className={campo} value={logo} onChange={(e) => setLogo(e.target.value)}>
+                  <select className={campo} value={marca} onChange={(e) => setMarca(e.target.value)}>
                     <option value="">Sem logo</option>
-                    {logos?.map((l) => <option key={l.id} value={l.id}>{l.nome} · fundo {l.fundo}</option>)}
+                    {marcas?.filter((m) => logos?.some((l) => l.marca === m.chave)).map((m) => <option key={m.chave} value={m.chave}>{m.nome}</option>)}
                   </select>
                 </label>
                 {logoAtual && <div className={cn("flex h-11 max-w-24 items-center rounded px-2", logoAtual.fundo === "claro" ? "bg-white" : "bg-[#0B0B0B]")}>
@@ -915,18 +947,20 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
               {publico.isPending ? <p role="status" className="text-xs text-apoio">Consultando destinatários…</p> :
                 publico.isError ? <p role="alert" className="text-sm text-alerta">{publico.error.message}</p> :
                 <p className="text-xs text-apoio">{maximo} disponíveis para esta campanha. Leads mais recentes primeiro.</p>}
-              <details onToggle={(e) => setVerPrevia(e.currentTarget.open)}>
-                <summary className="cursor-pointer text-sm font-semibold">Prévia e teste</summary>
-                {verPrevia && <div className="mt-2 grid gap-2">
-                  {previa.data && <PreviaHtml html={previa.data.html} />}
-                  {previa.isError && <p role="alert" className="text-sm text-alerta">{previa.error.message}</p>}
-                  <div className="flex gap-2">
-                    <input aria-label="E-mail de teste" className={campo} type="email" value={para} onChange={(e) => setDestinoTeste(e.target.value)} />
-                    <button type="button" className={botaoBorda} disabled={!pronta || !para.trim() || ocupado} onClick={() => teste.mutate()}>Enviar teste</button>
-                  </div>
-                  {teste.isSuccess && <p role="status" className="text-xs">Teste enviado.</p>}
-                  {teste.isError && <p role="alert" className="text-sm text-alerta">{teste.error.message}</p>}
-                </div>}
+              {corpo && !corpoGrande && <section aria-label="Prévia do e-mail" className="min-w-0 overflow-hidden border border-borda">
+                <h3 className="px-3 py-2 text-sm font-semibold">Prévia</h3>
+                {previa.data && <PreviaHtml html={previa.data.html} altura={370} />}
+                {previa.isPending && <p role="status" className="px-3 pb-3 text-sm">Montando prévia…</p>}
+                {previa.isError && <p role="alert" className="px-3 pb-3 text-sm text-alerta">{previa.error.message}</p>}
+              </section>}
+              <details className="min-w-0">
+                <summary className="cursor-pointer text-sm font-semibold">Enviar teste</summary>
+                <div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+                  <input aria-label="E-mail de teste" className={cn(campo, "min-w-0")} type="email" value={para} onChange={(e) => setDestinoTeste(e.target.value)} />
+                  <button type="button" className={botaoBorda} disabled={!pronta || !para.trim() || ocupado} onClick={() => teste.mutate()}>Enviar teste</button>
+                </div>
+                {teste.isSuccess && <p role="status" className="text-xs">Teste enviado.</p>}
+                {teste.isError && <p role="alert" className="text-sm text-alerta">{teste.error.message}</p>}
               </details>
             </div>
           )}
