@@ -340,6 +340,8 @@ export const campanhasEmail = sqliteTable("campanhas_email", {
   marca: text("marca"),
   /** Botão de ação no fim do e-mail (ex.: "Falar no WhatsApp" + link wa.me). */
   logo_id: text("logo_id"),
+  modelo: text("modelo"),
+  conteudo: text("conteudo"),
   botao_texto: text("botao_texto"),
   botao_link: text("botao_link"),
   criada_em: text("criada_em").notNull().default(agora),

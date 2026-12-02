@@ -14,6 +14,7 @@ import { negocioDoLead } from "@/lib/negocio";
 import { UFS } from "@/lib/opcoes";
 import type { Etapa } from "@/lib/tipos";
 import { cn } from "@/lib/utils";
+import { predefinido, VAZIO, type ConteudoModelo, type ModeloEmail } from "./modelosEmail";
 
 /* ── Tipos da API ──────────────────────────────────────────────── */
 
@@ -46,7 +47,7 @@ type EnvioEmail = {
   produto: string | null;
   produtoCor: string | null;
 };
-type DetalheEmail = CampanhaEmail & { corpo: string; logo: string | null; marca: string | null; botaoTexto: string | null; botaoLink: string | null; envios: EnvioEmail[] };
+type DetalheEmail = CampanhaEmail & { corpo: string; modelo: ModeloEmail; conteudo: ConteudoModelo | null; logo: string | null; marca: string | null; botaoTexto: string | null; botaoLink: string | null; envios: EnvioEmail[] };
 type MarcaEmail = { chave: string; nome: string; cor: string; fundo: "escuro" | "claro"; logoId: string | null; logo: string | null };
 type LogoEmail = { id: string; nome: string; marca: string; fundo: "escuro" | "claro"; altura: number; enviada: boolean; logo: string };
 type VisualEmail = { marca: string; logo: string; botaoTexto: string; botaoLink: string };
@@ -112,7 +113,7 @@ function useMarcas() {
 }
 
 /** Prévia montada pelo servidor (mesmo HTML que vai no envio, com a logo da marca). */
-function usePrevia(dados: { assunto: string; corpo: string; leadId?: number } & Partial<VisualEmail>, ativo: boolean) {
+function usePrevia(dados: { assunto: string; corpo: string; leadId?: number; modelo?: ModeloEmail; conteudo?: ConteudoModelo | null } & Partial<VisualEmail>, ativo: boolean) {
   const [atrasado, setAtrasado] = useState(dados);
   const chave = JSON.stringify(dados);
   useEffect(() => {
@@ -680,7 +681,7 @@ function Detalhe({ id, aoVoltar }: { id: number; aoVoltar: () => void }) {
   const [progresso, setProgresso] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const previa = usePrevia(
-    { assunto: c?.assunto ?? "", corpo: c?.corpo ?? "", marca: c?.marca ?? "", logo: c?.logo ?? "", botaoTexto: c?.botaoTexto ?? "", botaoLink: c?.botaoLink ?? "" },
+    { assunto: c?.assunto ?? "", corpo: c?.corpo ?? "", modelo: c?.modelo ?? "simples", conteudo: c?.conteudo ?? null, marca: c?.marca ?? "", logo: c?.logo ?? "", botaoTexto: c?.botaoTexto ?? "", botaoLink: c?.botaoLink ?? "" },
     !!c,
   );
 
@@ -802,6 +803,14 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
   const [nome, setNome] = useState("");
   const [assunto, setAssunto] = useState("");
   const [corpo, setCorpo] = useState("Olá, {primeiro_nome}!\n\n");
+  const [modelo, setModelo] = useState<ModeloEmail>("editorial");
+  const [conteudo, setConteudo] = useState<ConteudoModelo>(VAZIO);
+  // Texto mexido à mão: trocar marca/modelo não apaga o que a pessoa escreveu.
+  const [editado, setEditado] = useState(false);
+  const mudarConteudo = (parte: Partial<ConteudoModelo>) => {
+    setConteudo((c) => ({ ...c, ...parte }));
+    setEditado(true);
+  };
   const { data: marcas } = useMarcas();
   const linkWhats = useLinkWhatsapp();
   const [visual, setVisual] = useState<VisualEmail | null>(null);
@@ -809,8 +818,25 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
   useEffect(() => {
     if (visual || !marcas) return;
     const m = marcas.find((x) => x.logo) ?? null;
-    setVisual({ marca: m?.chave ?? "", logo: "", botaoTexto: "Falar no WhatsApp", botaoLink: linkWhats(m?.nome ?? null) });
+    const novo = { marca: m?.chave ?? "", logo: "", botaoTexto: "Falar no WhatsApp", botaoLink: linkWhats(m?.nome ?? null) };
+    setVisual(aplicar(novo, "editorial", true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [marcas, visual, linkWhats]);
+
+  /** Preenche assunto, texto e campos com o texto pronto do modelo daquela marca. */
+  function aplicar(vis: VisualEmail, mod: ModeloEmail, forcar = false): VisualEmail {
+    const p = predefinido(vis.marca, mod);
+    if (!p || (editado && !forcar)) return vis;
+    setAssunto(p.assunto);
+    setCorpo(p.corpo);
+    setConteudo(p.conteudo);
+    setEditado(false);
+    return { ...vis, botaoTexto: p.botaoTexto };
+  }
+  function trocarModelo(m: ModeloEmail) {
+    setModelo(m);
+    if (visual) setVisual(aplicar(visual, m));
+  }
   const v = visual ?? { marca: "", logo: "", botaoTexto: "", botaoLink: "" };
   const { data: logos } = useLogos();
   const logosDaMarca = (logos ?? []).filter((l) => l.marca === v.marca);
@@ -824,7 +850,9 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
     const m = marcas?.find((x) => x.chave === chave) ?? null;
     // Link do WhatsApp acompanha a marca; link próprio fica como está.
     const link = !v.botaoLink || v.botaoLink.startsWith("https://wa.me/") ? linkWhats(m?.nome ?? null) : v.botaoLink;
-    setVisual({ ...v, marca: chave, logo: "", botaoLink: link });
+    const novo = { ...v, marca: chave, logo: "", botaoLink: link };
+    setVisual(chave ? aplicar(novo, modelo) : novo);
+    if (!chave) setModelo("simples");
   }
   const [teste, setTeste] = useState(status.data?.remetente?.email ?? "");
   const [msgTeste, setMsgTeste] = useState<string | null>(null);
@@ -854,9 +882,13 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
   const corpoHtml = ehHtml(corpo);
   const pronto1 = nome.trim() && assunto.trim() && corpo.trim() && (corpoHtml || !v.botaoTexto.trim() || v.botaoLink.trim());
   const comVisual = !!v.marca && !corpoHtml;
-  const previa = usePrevia({ assunto, corpo, leadId: [...selecionados][0], ...v }, passo === 1 && (comVisual || corpoHtml));
+  const modeloAtivo: ModeloEmail = comVisual ? modelo : "simples";
+  const previa = usePrevia(
+    { assunto, corpo, leadId: [...selecionados][0], ...v, modelo: modeloAtivo, conteudo: modeloAtivo === "simples" ? null : conteudo },
+    passo === 1 && (comVisual || corpoHtml),
+  );
   // HTML pronto não usa o botão nem a faixa da marca (só a {logo}, se tiver).
-  const dadosVisual = corpoHtml ? { marca: v.marca, logo: v.logo } : v;
+  const dadosVisual = corpoHtml ? { marca: v.marca, logo: v.logo } : { ...v, modelo: modeloAtivo, conteudo: modeloAtivo === "simples" ? undefined : conteudo };
 
   async function mandarTeste() {
     setMsgTeste(null);
@@ -902,13 +934,92 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
                 <span className="rotulo">Nome da campanha (só no CRM)</span>
                 <input className={campo} value={nome} maxLength={80} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Academia · placar virtual" />
               </label>
+              <div className="grid gap-2 sm:grid-cols-[1fr_1.4fr]">
+                <label className="flex flex-col gap-1.5">
+                  <span className="rotulo">Marca</span>
+                  <select className={campo} value={v.marca} onChange={(e) => trocarMarca(e.target.value)}>
+                    <option value="">Sem marca</option>
+                    {marcas?.map((m) => (
+                      <option key={m.chave} value={m.chave}>
+                        {m.nome}
+                        {m.logo ? "" : " (sem logo)"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="flex flex-col gap-1.5">
+                  <span className="rotulo">Modelo</span>
+                  <div className="grid grid-cols-3 border border-borda" role="radiogroup" aria-label="Modelo do e-mail">
+                    {(["simples", "editorial", "destaque"] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        role="radio"
+                        aria-checked={modeloAtivo === m}
+                        disabled={!v.marca || corpoHtml}
+                        onClick={() => trocarModelo(m)}
+                        className={cn(
+                          "min-h-11 text-[13px] font-semibold disabled:opacity-40",
+                          modeloAtivo === m ? "bg-tatame text-podio" : "text-apoio hover:text-tatame",
+                        )}
+                      >
+                        {m === "simples" ? "Simples" : m === "editorial" ? "Editorial" : "Destaque"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              {modeloAtivo !== "simples" && editado && (
+                <button
+                  type="button"
+                  onClick={() => visual && setVisual(aplicar(visual, modelo, true))}
+                  className="self-start text-xs font-semibold text-limao underline underline-offset-4"
+                >
+                  Trocar pelo texto pronto do modelo
+                </button>
+              )}
               <label className="flex flex-col gap-1.5">
                 <span className="rotulo">Assunto</span>
-                <input className={campo} value={assunto} maxLength={200} onChange={(e) => setAssunto(e.target.value)} placeholder="{primeiro_nome}, o placar foi útil?" />
+                <input
+                  className={campo}
+                  value={assunto}
+                  maxLength={200}
+                  onChange={(e) => {
+                    setAssunto(e.target.value);
+                    setEditado(true);
+                  }}
+                  placeholder="{primeiro_nome}, o placar foi útil?"
+                />
               </label>
+              {modeloAtivo !== "simples" && (
+                <>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="rotulo">{modeloAtivo === "destaque" ? "Etiqueta (no topo escuro)" : "Frase de destaque (acima do título)"}</span>
+                    <input className={campo} value={conteudo.etiqueta} maxLength={60} onChange={(e) => mudarConteudo({ etiqueta: e.target.value })} />
+                  </label>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="rotulo">Título</span>
+                    <input className={campo} value={conteudo.titulo} maxLength={120} onChange={(e) => mudarConteudo({ titulo: e.target.value })} />
+                  </label>
+                  {modeloAtivo === "destaque" && (
+                    <label className="flex flex-col gap-1.5">
+                      <span className="rotulo">Subtítulo (no topo escuro)</span>
+                      <textarea className={cn(campo, "resize-y py-2.5")} rows={2} value={conteudo.subtitulo} maxLength={300} onChange={(e) => mudarConteudo({ subtitulo: e.target.value })} />
+                    </label>
+                  )}
+                </>
+              )}
               <label className="flex flex-col gap-1.5">
                 <span className="rotulo">Texto</span>
-                <textarea className={cn(campo, "resize-y py-2.5")} rows={10} value={corpo} onChange={(e) => setCorpo(e.target.value)} />
+                <textarea
+                  className={cn(campo, "resize-y py-2.5")}
+                  rows={modeloAtivo === "simples" ? 10 : 4}
+                  value={corpo}
+                  onChange={(e) => {
+                    setCorpo(e.target.value);
+                    setEditado(true);
+                  }}
+                />
                 {corpoHtml ? (
                   <span className="text-xs text-limao">
                     HTML reconhecido: vai como está (o rodapé de descadastro entra sozinho). Escreva <strong>{"{logo}"}</strong> onde a logo da marca deve aparecer. Use cores
@@ -920,19 +1031,25 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
                   </span>
                 )}
               </label>
+              {modeloAtivo !== "simples" && (
+                <fieldset className="flex flex-col gap-2">
+                  <legend className="rotulo mb-1.5">Benefícios (até 4)</legend>
+                  {[0, 1, 2, 3].map((i) => {
+                    const b = conteudo.beneficios[i] ?? { t: "", d: "" };
+                    const mudar = (parte: Partial<typeof b>) => {
+                      const lista = [0, 1, 2, 3].map((j) => (j === i ? { ...b, ...parte } : (conteudo.beneficios[j] ?? { t: "", d: "" })));
+                      mudarConteudo({ beneficios: lista });
+                    };
+                    return (
+                      <div key={i} className="grid gap-1.5 sm:grid-cols-[1fr_1.6fr]">
+                        <input className={campo} value={b.t} maxLength={60} onChange={(e) => mudar({ t: e.target.value })} placeholder={`Benefício ${i + 1}`} aria-label={`Benefício ${i + 1}: título`} />
+                        <input className={campo} value={b.d} maxLength={160} onChange={(e) => mudar({ d: e.target.value })} placeholder="Uma linha explicando" aria-label={`Benefício ${i + 1}: descrição`} />
+                      </div>
+                    );
+                  })}
+                </fieldset>
+              )}
               <div className="grid gap-2 sm:grid-cols-[1fr_1fr]">
-                <label className="flex flex-col gap-1.5">
-                  <span className="rotulo">Visual (marca)</span>
-                  <select className={campo} value={v.marca} onChange={(e) => trocarMarca(e.target.value)}>
-                    <option value="">Simples, sem marca</option>
-                    {marcas?.map((m) => (
-                      <option key={m.chave} value={m.chave}>
-                        {m.nome}
-                        {m.logo ? "" : " (sem logo)"}
-                      </option>
-                    ))}
-                  </select>
-                </label>
                 {!corpoHtml && (
                   <label className="flex flex-col gap-1.5">
                     <span className="rotulo">Texto do botão</span>
@@ -972,6 +1089,30 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
                     placeholder="https://wa.me/55…"
                   />
                   <span className="text-xs text-apoio">Padrão: abre o WhatsApp da Nuvox com a mensagem pronta (a conversa começada pelo lead é grátis).</span>
+                </label>
+              )}
+              {modeloAtivo === "editorial" && (
+                <label className="flex flex-col gap-1.5">
+                  <span className="rotulo">Linha abaixo do botão</span>
+                  <input className={campo} value={conteudo.linhaBotao} maxLength={160} onChange={(e) => mudarConteudo({ linhaBotao: e.target.value })} placeholder="Ex.: preço ou próximo passo" />
+                </label>
+              )}
+              {modeloAtivo === "destaque" && (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1.5">
+                    <span className="rotulo">Faixa final: título</span>
+                    <input className={campo} value={conteudo.fechamentoTitulo} maxLength={100} onChange={(e) => mudarConteudo({ fechamentoTitulo: e.target.value })} />
+                  </label>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="rotulo">Faixa final: texto</span>
+                    <input className={campo} value={conteudo.fechamentoTexto} maxLength={200} onChange={(e) => mudarConteudo({ fechamentoTexto: e.target.value })} />
+                  </label>
+                </div>
+              )}
+              {modeloAtivo !== "simples" && (
+                <label className="flex flex-col gap-1.5">
+                  <span className="rotulo">Assinatura (abaixo do seu nome)</span>
+                  <input className={campo} value={conteudo.assinatura} maxLength={80} onChange={(e) => mudarConteudo({ assinatura: e.target.value })} />
                 </label>
               )}
               {marcaAtual && !marcaAtual.logo && (

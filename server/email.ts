@@ -14,6 +14,7 @@ import { AwsClient } from "aws4fetch";
 import { variavel } from "./config.js";
 import { consultar } from "./db.js";
 import { LOGOS_NUVOX } from "./logosNuvox.js";
+import { destaque, editorial, validarConteudo, type ConteudoModelo, type ModeloEmail } from "./emailModelos.js";
 
 export class ErroEmail extends Error {
   constructor(
@@ -343,7 +344,7 @@ function htmlParaTexto(html: string) {
 
 type Logo = { id: string; nome: string; marca: string; fundo: "escuro" | "claro"; altura: number; mime: string; dados: string; enviada?: boolean };
 type InfoMarca = { chave: string; nome: string; cor: string; marca: Logo | null };
-export type Visual = { marca: string | null; logo?: string | null; botaoTexto: string | null; botaoLink: string | null };
+export type Visual = { marca: string | null; logo?: string | null; botaoTexto: string | null; botaoLink: string | null; modelo?: ModeloEmail; conteudo?: ConteudoModelo };
 type Anexo = { cid: string; mime: string; dados: string; nome: string };
 
 const MIMES_LOGO = ["image/png", "image/jpeg", "image/gif"];
@@ -451,14 +452,17 @@ export async function apagarLogo(id: string) {
   return { ok: true };
 }
 
-export function validarVisual(c: { marca?: unknown; logo?: unknown; botaoTexto?: unknown; botaoLink?: unknown }): Visual {
+export function validarVisual(c: { marca?: unknown; logo?: unknown; modelo?: unknown; conteudo?: unknown; botaoTexto?: unknown; botaoLink?: unknown }): Visual {
   const marca = typeof c.marca === "string" && (c.marca === "nuvox" || /^\d+$/.test(c.marca)) ? c.marca : null;
   const logo = marca && typeof c.logo === "string" && /^[a-z0-9-]{1,60}$/.test(c.logo) ? c.logo : null;
   const botaoTexto = typeof c.botaoTexto === "string" && c.botaoTexto.trim() ? c.botaoTexto.trim().slice(0, 40) : null;
   const botaoLink = typeof c.botaoLink === "string" && c.botaoLink.trim() ? c.botaoLink.trim().slice(0, 1000) : null;
   if (botaoTexto && !botaoLink) throw new ErroEmail("Informe o link do botão.");
   if (botaoLink && !/^https:\/\/[^\s"<>]+$/i.test(botaoLink)) throw new ErroEmail("O link do botão precisa começar com https://");
-  return { marca, logo, botaoTexto: botaoLink ? (botaoTexto ?? "Saiba mais") : null, botaoLink };
+  const modelo: ModeloEmail = c.modelo === "editorial" || c.modelo === "destaque" ? c.modelo : "simples";
+  if (modelo !== "simples" && !marca) throw new ErroEmail("Escolha a marca para usar o modelo Editorial ou Destaque.");
+  const conteudo = modelo === "simples" ? undefined : validarConteudo(c.conteudo);
+  return { marca, logo, botaoTexto: botaoLink ? (botaoTexto ?? "Saiba mais") : null, botaoLink, modelo, conteudo };
 }
 
 /** Imagem da logo no e-mail (cid: no envio; data: na prévia). */
@@ -595,6 +599,59 @@ export async function montar(assunto: string, corpo: string, d: Dest, rem: Remet
 
   const texto = preencher(corpo, d);
   const textoPuro = texto.replace(/\*\*(.+?)\*\*/g, "$1");
+  if (base && (visual.modelo === "editorial" || visual.modelo === "destaque")) {
+    // Editorial tem cabeçalho branco (pede logo para fundo claro); Destaque tem topo escuro.
+    const quer = visual.modelo === "editorial" ? "claro" : "escuro";
+    const daMarca = (await biblioteca()).filter((l) => l.marca === base.chave);
+    const logoModelo = escolhida ?? (base.marca?.fundo === quer ? base.marca : null) ?? daMarca.find((l) => l.fundo === quer) ?? base.marca;
+    const infoM = { ...base, marca: logoModelo };
+    const anexosM: Anexo[] = [];
+    const imgM = logoModelo ? imgLogo(infoM, previa ? `data:${logoModelo.mime};base64,${logoModelo.dados}` : `cid:${CID_LOGO}`) : null;
+    if (logoModelo && !previa) anexosM.push({ cid: CID_LOGO, mime: logoModelo.mime, dados: logoModelo.dados, nome: `logo.${logoModelo.mime.split("/")[1]}` });
+    const cm = visual.conteudo ?? {};
+    const campo = (v: string | undefined) => escapar(preencher(v ?? "", d));
+    const assinaturaPadrao = rem.nome.replace(/\s+(da|de|do)\s+nuvox.*$/i, "").trim() || rem.nome;
+    const pecas = {
+      chave: base.chave,
+      nomeMarca: escapar(base.nome),
+      logo: imgM,
+      logoClara: logoModelo?.fundo === "claro",
+      c: {
+        etiqueta: campo(cm.etiqueta),
+        titulo: campo(cm.titulo),
+        subtitulo: campo(cm.subtitulo),
+        beneficios: (cm.beneficios ?? []).map((b) => ({ t: campo(b.t), d: campo(b.d) })),
+        linhaBotao: campo(cm.linhaBotao),
+        fechamentoTitulo: campo(cm.fechamentoTitulo),
+        fechamentoTexto: campo(cm.fechamentoTexto),
+        assinatura: campo(cm.assinatura),
+      },
+      corpoHtml: textoParaHtml(texto),
+      botaoTexto: visual.botaoTexto && visual.botaoLink ? escapar(visual.botaoTexto) : null,
+      botaoLink: visual.botaoTexto && visual.botaoLink ? escapar(visual.botaoLink) : null,
+      remetente: escapar(assinaturaPadrao),
+      linkDescadastro: link,
+      emailContato: escapar(rem.email),
+    };
+    const sem = (v: string | undefined) => preencher(v ?? "", d).trim();
+    const partesTexto = [
+      sem(cm.titulo),
+      sem(cm.subtitulo),
+      textoPuro,
+      (cm.beneficios ?? []).map((b) => `• ${sem(b.t)}${b.d ? `: ${sem(b.d)}` : ""}`).join("\n"),
+      visual.botaoTexto && visual.botaoLink ? `${visual.botaoTexto}: ${visual.botaoLink}` : "",
+      sem(cm.linhaBotao),
+      [sem(cm.fechamentoTitulo), sem(cm.fechamentoTexto)].filter(Boolean).join("\n"),
+      [assinaturaPadrao, sem(cm.assinatura)].filter(Boolean).join("\n"),
+    ].filter(Boolean);
+    return {
+      assunto: preencher(assunto, d),
+      texto: `${partesTexto.join("\n\n")}${rodapeTexto}`,
+      html: visual.modelo === "editorial" ? editorial(pecas) : destaque(pecas),
+      link,
+      anexos: anexosM,
+    };
+  }
   const botaoTexto = visual.botaoTexto && visual.botaoLink ? `\n\n${visual.botaoTexto}: ${visual.botaoLink}` : "";
   if (info) {
     if (logo) usarLogo();
@@ -616,7 +673,7 @@ ${rodape}</body></html>`;
 
 /** Prévia do e-mail (logo como data:), para a tela da campanha. */
 export async function previa(corpo: unknown) {
-  const c = (corpo ?? {}) as { assunto?: unknown; corpo?: unknown; leadId?: unknown; marca?: unknown; logo?: unknown; botaoTexto?: unknown; botaoLink?: unknown };
+  const c = (corpo ?? {}) as { assunto?: unknown; corpo?: unknown; leadId?: unknown; marca?: unknown; logo?: unknown; modelo?: unknown; conteudo?: unknown; botaoTexto?: unknown; botaoLink?: unknown };
   const assunto = typeof c.assunto === "string" ? c.assunto : "";
   const texto = typeof c.corpo === "string" ? c.corpo.slice(0, 200000) : "";
   const visual = validarVisual(c);
@@ -685,7 +742,7 @@ function validarMensagem(c: { assunto?: unknown; corpo?: unknown }) {
 
 /** Envio de teste para um endereço (com os dados de um lead de exemplo, se informado). */
 export async function enviarTeste(corpo: unknown) {
-  const c = (corpo ?? {}) as { assunto?: unknown; corpo?: unknown; para?: unknown; leadId?: unknown; marca?: unknown; logo?: unknown; botaoTexto?: unknown; botaoLink?: unknown };
+  const c = (corpo ?? {}) as { assunto?: unknown; corpo?: unknown; para?: unknown; leadId?: unknown; marca?: unknown; logo?: unknown; modelo?: unknown; conteudo?: unknown; botaoTexto?: unknown; botaoLink?: unknown };
   const { assunto, corpo: texto } = validarMensagem(c);
   const visual = validarVisual(c);
   const para = typeof c.para === "string" ? normalizar(c.para) : "";
@@ -736,8 +793,8 @@ export async function criarCampanha(corpo: unknown) {
   if (!porEmail.size) throw new ErroEmail("Nenhum dos leads escolhidos tem e-mail válido (ou todos se descadastraram).");
 
   const [nova] = await consultar<{ id: number }>(
-    `INSERT INTO campanhas_email (nome, assunto, corpo, marca, logo_id, botao_texto, botao_link) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-    [nome, assunto, texto, visual.marca, visual.logo ?? null, visual.botaoTexto, visual.botaoLink],
+    `INSERT INTO campanhas_email (nome, assunto, corpo, marca, logo_id, botao_texto, botao_link, modelo, conteudo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    [nome, assunto, texto, visual.marca, visual.logo ?? null, visual.botaoTexto, visual.botaoLink, visual.modelo ?? "simples", visual.conteudo ? JSON.stringify(visual.conteudo) : null],
   );
   const linhas = [...porEmail.entries()];
   for (let i = 0; i < linhas.length; i += 20) {
@@ -751,13 +808,20 @@ export async function criarCampanha(corpo: unknown) {
 }
 
 export async function enviarLote(campanhaId: number) {
-  const [camp] = await consultar<{ assunto: string; corpo: string; marca: string | null; logo_id: string | null; botao_texto: string | null; botao_link: string | null }>(
-    `SELECT assunto, corpo, marca, logo_id, botao_texto, botao_link FROM campanhas_email WHERE id = ?`,
+  const [camp] = await consultar<{ assunto: string; corpo: string; marca: string | null; logo_id: string | null; botao_texto: string | null; botao_link: string | null; modelo: string | null; conteudo: string | null }>(
+    `SELECT assunto, corpo, marca, logo_id, botao_texto, botao_link, modelo, conteudo FROM campanhas_email WHERE id = ?`,
     [campanhaId],
   );
   if (!camp) throw new ErroEmail("Campanha não encontrada.", 404);
   const rem = await remetenteObrigatorio();
-  const visual: Visual = { marca: camp.marca, logo: camp.logo_id, botaoTexto: camp.botao_texto, botaoLink: camp.botao_link };
+  const visual: Visual = {
+    marca: camp.marca,
+    logo: camp.logo_id,
+    botaoTexto: camp.botao_texto,
+    botaoLink: camp.botao_link,
+    modelo: camp.modelo === "editorial" || camp.modelo === "destaque" ? camp.modelo : "simples",
+    conteudo: lerConteudo(camp.conteudo),
+  };
   const pendentes = await consultar<{ id: number; email: string; nome: string; organizacao: string | null; produto: string | null; bloqueado: number }>(
     `SELECT e.id, e.email, COALESCE(l.nome, e.nome) AS nome, l.organizacao, pr.nome AS produto,
             EXISTS (SELECT 1 FROM email_descadastros d WHERE d.email = e.email) AS bloqueado
@@ -844,6 +908,15 @@ const resumo = (l: LinhaEnvio[]) => ({
   descadastros: l.filter((e) => e.descadastrou).length,
 });
 
+function lerConteudo(v: string | null): ConteudoModelo | undefined {
+  if (!v) return undefined;
+  try {
+    return validarConteudo(JSON.parse(v));
+  } catch {
+    return undefined;
+  }
+}
+
 export async function listarCampanhas() {
   const camps = await consultar<{ id: number; nome: string; assunto: string; criada_em: string; marca: string | null }>(
     `SELECT id, nome, assunto, criada_em, marca FROM campanhas_email ORDER BY id DESC LIMIT 100`,
@@ -853,8 +926,8 @@ export async function listarCampanhas() {
 }
 
 export async function detalheCampanha(id: number) {
-  const [c] = await consultar<{ id: number; nome: string; assunto: string; corpo: string; criada_em: string; marca: string | null; logo_id: string | null; botao_texto: string | null; botao_link: string | null }>(
-    `SELECT id, nome, assunto, corpo, criada_em, marca, logo_id, botao_texto, botao_link FROM campanhas_email WHERE id = ?`,
+  const [c] = await consultar<{ id: number; nome: string; assunto: string; corpo: string; criada_em: string; marca: string | null; logo_id: string | null; botao_texto: string | null; botao_link: string | null; modelo: string | null; conteudo: string | null }>(
+    `SELECT id, nome, assunto, corpo, criada_em, marca, logo_id, botao_texto, botao_link, modelo, conteudo FROM campanhas_email WHERE id = ?`,
     [id],
   );
   if (!c) throw new ErroEmail("Campanha não encontrada.", 404);
@@ -866,6 +939,8 @@ export async function detalheCampanha(id: number) {
     corpo: c.corpo,
     marca: c.marca,
     logo: c.logo_id,
+    modelo: c.modelo ?? "simples",
+    conteudo: lerConteudo(c.conteudo) ?? null,
     botaoTexto: c.botao_texto,
     botaoLink: c.botao_link,
     criadaEm: c.criada_em,
