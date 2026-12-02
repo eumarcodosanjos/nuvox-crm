@@ -1,0 +1,1 @@
+ALTER TABLE `campanhas_email` ADD `logo_id` text;

@@ -13,6 +13,7 @@
 import { AwsClient } from "aws4fetch";
 import { variavel } from "./config.js";
 import { consultar } from "./db.js";
+import { LOGOS_NUVOX } from "./logosNuvox.js";
 
 export class ErroEmail extends Error {
   constructor(
@@ -340,23 +341,52 @@ function htmlParaTexto(html: string) {
 
 /* ── Marcas (logo de cada produto nos e-mails) ─────────────────── */
 
-type Marca = { mime: string; dados: string; fundo: "escuro" | "claro" };
-type InfoMarca = { chave: string; nome: string; cor: string; marca: Marca | null };
-export type Visual = { marca: string | null; botaoTexto: string | null; botaoLink: string | null };
+type Logo = { id: string; nome: string; marca: string; fundo: "escuro" | "claro"; altura: number; mime: string; dados: string; enviada?: boolean };
+type InfoMarca = { chave: string; nome: string; cor: string; marca: Logo | null };
+export type Visual = { marca: string | null; logo?: string | null; botaoTexto: string | null; botaoLink: string | null };
 type Anexo = { cid: string; mime: string; dados: string; nome: string };
 
 const MIMES_LOGO = ["image/png", "image/jpeg", "image/gif"];
 const CID_LOGO = "logo@nuvox";
 
-async function lerMarca(chave: string): Promise<Marca | null> {
-  const v = await lerConfig(`email_marca:${chave}`);
-  if (!v) return null;
-  try {
-    const m = JSON.parse(v) as Marca;
-    return m.dados && MIMES_LOGO.includes(m.mime) ? m : null;
-  } catch {
-    return null;
+/** Biblioteca: as logos que vêm no CRM + as enviadas pelo painel (configuracoes "email_logo:<id>"). */
+async function biblioteca(): Promise<Logo[]> {
+  const enviadas = await consultar<{ chave: string; valor: string }>(`SELECT chave, valor FROM configuracoes WHERE chave LIKE 'email_logo:%' ORDER BY atualizado_em`);
+  const extras: Logo[] = [];
+  for (const e of enviadas) {
+    try {
+      const l = JSON.parse(e.valor) as Logo;
+      if (l.dados && MIMES_LOGO.includes(l.mime)) extras.push({ ...l, id: e.chave.slice("email_logo:".length), enviada: true });
+    } catch {
+      /* ignora registro quebrado */
+    }
   }
+  return [...LOGOS_NUVOX, ...extras];
+}
+
+async function acharLogo(id: string | null | undefined): Promise<Logo | null> {
+  if (!id) return null;
+  return (await biblioteca()).find((l) => l.id === id) ?? null;
+}
+
+/** Logo escolhida para a marca; sem escolha, a primeira da biblioteca daquela marca para faixa escura. */
+async function lerMarca(chave: string): Promise<Logo | null> {
+  const v = await lerConfig(`email_marca:${chave}`);
+  if (v) {
+    try {
+      const m = JSON.parse(v) as Partial<Logo> & { logoId?: string };
+      if (m.logoId) {
+        const l = await acharLogo(m.logoId);
+        if (l) return l;
+      } else if (m.dados && m.mime && MIMES_LOGO.includes(m.mime)) {
+        return { id: `marca-${chave}`, nome: "Enviada", marca: chave, fundo: m.fundo === "claro" ? "claro" : "escuro", altura: 36, mime: m.mime, dados: m.dados };
+      }
+    } catch {
+      /* cai no padrão */
+    }
+  }
+  const lista = (await biblioteca()).filter((l) => l.marca === chave);
+  return lista.find((l) => l.fundo === "escuro") ?? lista[0] ?? null;
 }
 
 /** Nome e cor da marca: um produto (pelo id) ou a Nuvox. */
@@ -369,45 +399,70 @@ async function infoMarca(chave: string | null): Promise<InfoMarca | null> {
   return { chave, nome: p.nome.replace(/^Nuvox Federações$/, "Nuvox Sistemas"), cor: p.cor, marca: await lerMarca(chave) };
 }
 
+const dataUrl = (l: Logo) => `data:${l.mime};base64,${l.dados}`;
+
 export async function listarMarcas() {
   const produtos = await consultar<{ id: number }>(`SELECT id FROM produtos ORDER BY id`);
   const chaves = [...produtos.map((p) => String(p.id)), "nuvox"];
   const lista = await Promise.all(chaves.map((c) => infoMarca(c)));
   return lista
     .filter((m): m is InfoMarca => !!m)
-    .map((m) => ({ chave: m.chave, nome: m.nome, cor: m.cor, fundo: m.marca?.fundo ?? "escuro", logo: m.marca ? `data:${m.marca.mime};base64,${m.marca.dados}` : null }));
+    .map((m) => ({ chave: m.chave, nome: m.nome, cor: m.cor, fundo: m.marca?.fundo ?? "escuro", logoId: m.marca?.id ?? null, logo: m.marca ? dataUrl(m.marca) : null }));
 }
 
+export async function listarLogos() {
+  return (await biblioteca()).map((l) => ({ id: l.id, nome: l.nome, marca: l.marca, fundo: l.fundo, altura: l.altura, enviada: !!l.enviada, logo: dataUrl(l) }));
+}
+
+/** Escolhe a logo padrão da marca (uma da biblioteca). */
 export async function salvarMarca(chave: string, corpo: unknown) {
   const info = await infoMarca(chave);
   if (!info) throw new ErroEmail("Marca desconhecida.", 404);
-  const c = (corpo ?? {}) as { mime?: unknown; dados?: unknown; fundo?: unknown };
-  const fundo = c.fundo === "claro" ? "claro" : "escuro";
-  if (c.dados == null && info.marca) {
-    // Só trocar o fundo da faixa.
-    await gravarConfig(`email_marca:${chave}`, JSON.stringify({ ...info.marca, fundo }));
-    return { ok: true };
-  }
+  const c = (corpo ?? {}) as { logoId?: unknown };
+  const logo = typeof c.logoId === "string" ? await acharLogo(c.logoId) : null;
+  if (!logo) throw new ErroEmail("Escolha uma logo da biblioteca.");
+  await gravarConfig(`email_marca:${chave}`, JSON.stringify({ logoId: logo.id }));
+  return { ok: true };
+}
+
+/** Envia uma logo nova para a biblioteca (e, se pedido, já usa como padrão da marca). */
+export async function enviarLogo(corpo: unknown) {
+  const c = (corpo ?? {}) as { nome?: unknown; marca?: unknown; mime?: unknown; dados?: unknown; fundo?: unknown; altura?: unknown; padrao?: unknown };
+  const marca = typeof c.marca === "string" ? c.marca : "";
+  const info = await infoMarca(marca);
+  if (!info) throw new ErroEmail("Marca desconhecida.");
   const mime = typeof c.mime === "string" ? c.mime : "";
   const dados = typeof c.dados === "string" ? c.dados.replace(/^data:[^,]+,/, "").replace(/\s+/g, "") : "";
   if (!MIMES_LOGO.includes(mime)) throw new ErroEmail("Use PNG, JPG ou GIF (os e-mails não mostram SVG nem WebP).");
   if (!/^[A-Za-z0-9+/]+=*$/.test(dados)) throw new ErroEmail("Arquivo inválido.");
   if ((dados.length * 3) / 4 > 300 * 1024) throw new ErroEmail("Logo grande demais: até 300 KB.");
-  await gravarConfig(`email_marca:${chave}`, JSON.stringify({ mime, dados, fundo }));
+  const nome = (typeof c.nome === "string" && c.nome.trim() ? c.nome.trim() : `${info.nome} · enviada`).slice(0, 60);
+  const logo = { nome, marca, mime, dados, fundo: c.fundo === "claro" ? "claro" : "escuro", altura: c.altura === 48 ? 48 : 36 };
+  const id = `enviada-${crypto.randomUUID().slice(0, 8)}`;
+  await gravarConfig(`email_logo:${id}`, JSON.stringify(logo));
+  if (c.padrao !== false) await gravarConfig(`email_marca:${marca}`, JSON.stringify({ logoId: id }));
+  return { id };
+}
+
+export async function apagarLogo(id: string) {
+  await consultar(`DELETE FROM configuracoes WHERE chave = ?`, [`email_logo:${id}`]);
+  // Marca que usava essa logo volta ao padrão.
+  await consultar(`DELETE FROM configuracoes WHERE chave LIKE 'email_marca:%' AND json_extract(valor, '$.logoId') = ?`, [id]);
   return { ok: true };
 }
 
-export function validarVisual(c: { marca?: unknown; botaoTexto?: unknown; botaoLink?: unknown }): Visual {
+export function validarVisual(c: { marca?: unknown; logo?: unknown; botaoTexto?: unknown; botaoLink?: unknown }): Visual {
   const marca = typeof c.marca === "string" && (c.marca === "nuvox" || /^\d+$/.test(c.marca)) ? c.marca : null;
+  const logo = marca && typeof c.logo === "string" && /^[a-z0-9-]{1,60}$/.test(c.logo) ? c.logo : null;
   const botaoTexto = typeof c.botaoTexto === "string" && c.botaoTexto.trim() ? c.botaoTexto.trim().slice(0, 40) : null;
   const botaoLink = typeof c.botaoLink === "string" && c.botaoLink.trim() ? c.botaoLink.trim().slice(0, 1000) : null;
   if (botaoTexto && !botaoLink) throw new ErroEmail("Informe o link do botão.");
   if (botaoLink && !/^https:\/\/[^\s"<>]+$/i.test(botaoLink)) throw new ErroEmail("O link do botão precisa começar com https://");
-  return { marca, botaoTexto: botaoLink ? (botaoTexto ?? "Saiba mais") : null, botaoLink };
+  return { marca, logo, botaoTexto: botaoLink ? (botaoTexto ?? "Saiba mais") : null, botaoLink };
 }
 
 /** Imagem da logo no e-mail (cid: no envio; data: na prévia). */
-function imgLogo(info: InfoMarca, origem: string, altura = 36) {
+function imgLogo(info: InfoMarca, origem: string, altura = info.marca?.altura ?? 36) {
   return `<img src="${origem}" alt="${escapar(info.nome)}" height="${altura}" style="display:block;height:${altura}px;width:auto;max-width:100%;border:0;outline:none;text-decoration:none">`;
 }
 
@@ -509,7 +564,10 @@ function mimeComAnexos(o: { de: Remetente; para: string; assunto: string; texto:
 
 export async function montar(assunto: string, corpo: string, d: Dest, rem: Remetente, visual: Visual = { marca: null, botaoTexto: null, botaoLink: null }, previa = false) {
   const link = await linkDescadastro(d.email);
-  const info = await infoMarca(visual.marca);
+  const base = await infoMarca(visual.marca);
+  // Logo escolhida na campanha (da biblioteca) tem prioridade sobre a padrão da marca.
+  const escolhida = base && visual.logo ? await acharLogo(visual.logo) : null;
+  const info = base && escolhida ? { ...base, marca: escolhida } : base;
   const anexos: Anexo[] = [];
   // Logo: na prévia vai como data: (o navegador mostra); no envio, embutida no e-mail (cid:), sem depender de site.
   const logo = info?.marca
@@ -557,7 +615,7 @@ ${rodape}</body></html>`;
 
 /** Prévia do e-mail (logo como data:), para a tela da campanha. */
 export async function previa(corpo: unknown) {
-  const c = (corpo ?? {}) as { assunto?: unknown; corpo?: unknown; leadId?: unknown; marca?: unknown; botaoTexto?: unknown; botaoLink?: unknown };
+  const c = (corpo ?? {}) as { assunto?: unknown; corpo?: unknown; leadId?: unknown; marca?: unknown; logo?: unknown; botaoTexto?: unknown; botaoLink?: unknown };
   const assunto = typeof c.assunto === "string" ? c.assunto : "";
   const texto = typeof c.corpo === "string" ? c.corpo.slice(0, 200000) : "";
   const visual = validarVisual(c);
@@ -626,7 +684,7 @@ function validarMensagem(c: { assunto?: unknown; corpo?: unknown }) {
 
 /** Envio de teste para um endereço (com os dados de um lead de exemplo, se informado). */
 export async function enviarTeste(corpo: unknown) {
-  const c = (corpo ?? {}) as { assunto?: unknown; corpo?: unknown; para?: unknown; leadId?: unknown; marca?: unknown; botaoTexto?: unknown; botaoLink?: unknown };
+  const c = (corpo ?? {}) as { assunto?: unknown; corpo?: unknown; para?: unknown; leadId?: unknown; marca?: unknown; logo?: unknown; botaoTexto?: unknown; botaoLink?: unknown };
   const { assunto, corpo: texto } = validarMensagem(c);
   const visual = validarVisual(c);
   const para = typeof c.para === "string" ? normalizar(c.para) : "";
@@ -677,8 +735,8 @@ export async function criarCampanha(corpo: unknown) {
   if (!porEmail.size) throw new ErroEmail("Nenhum dos leads escolhidos tem e-mail válido (ou todos se descadastraram).");
 
   const [nova] = await consultar<{ id: number }>(
-    `INSERT INTO campanhas_email (nome, assunto, corpo, marca, botao_texto, botao_link) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
-    [nome, assunto, texto, visual.marca, visual.botaoTexto, visual.botaoLink],
+    `INSERT INTO campanhas_email (nome, assunto, corpo, marca, logo_id, botao_texto, botao_link) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    [nome, assunto, texto, visual.marca, visual.logo ?? null, visual.botaoTexto, visual.botaoLink],
   );
   const linhas = [...porEmail.entries()];
   for (let i = 0; i < linhas.length; i += 20) {
@@ -692,13 +750,13 @@ export async function criarCampanha(corpo: unknown) {
 }
 
 export async function enviarLote(campanhaId: number) {
-  const [camp] = await consultar<{ assunto: string; corpo: string; marca: string | null; botao_texto: string | null; botao_link: string | null }>(
-    `SELECT assunto, corpo, marca, botao_texto, botao_link FROM campanhas_email WHERE id = ?`,
+  const [camp] = await consultar<{ assunto: string; corpo: string; marca: string | null; logo_id: string | null; botao_texto: string | null; botao_link: string | null }>(
+    `SELECT assunto, corpo, marca, logo_id, botao_texto, botao_link FROM campanhas_email WHERE id = ?`,
     [campanhaId],
   );
   if (!camp) throw new ErroEmail("Campanha não encontrada.", 404);
   const rem = await remetenteObrigatorio();
-  const visual: Visual = { marca: camp.marca, botaoTexto: camp.botao_texto, botaoLink: camp.botao_link };
+  const visual: Visual = { marca: camp.marca, logo: camp.logo_id, botaoTexto: camp.botao_texto, botaoLink: camp.botao_link };
   const pendentes = await consultar<{ id: number; email: string; nome: string; organizacao: string | null; produto: string | null; bloqueado: number }>(
     `SELECT e.id, e.email, COALESCE(l.nome, e.nome) AS nome, l.organizacao, pr.nome AS produto,
             EXISTS (SELECT 1 FROM email_descadastros d WHERE d.email = e.email) AS bloqueado
@@ -794,8 +852,8 @@ export async function listarCampanhas() {
 }
 
 export async function detalheCampanha(id: number) {
-  const [c] = await consultar<{ id: number; nome: string; assunto: string; corpo: string; criada_em: string; marca: string | null; botao_texto: string | null; botao_link: string | null }>(
-    `SELECT id, nome, assunto, corpo, criada_em, marca, botao_texto, botao_link FROM campanhas_email WHERE id = ?`,
+  const [c] = await consultar<{ id: number; nome: string; assunto: string; corpo: string; criada_em: string; marca: string | null; logo_id: string | null; botao_texto: string | null; botao_link: string | null }>(
+    `SELECT id, nome, assunto, corpo, criada_em, marca, logo_id, botao_texto, botao_link FROM campanhas_email WHERE id = ?`,
     [id],
   );
   if (!c) throw new ErroEmail("Campanha não encontrada.", 404);
@@ -806,6 +864,7 @@ export async function detalheCampanha(id: number) {
     assunto: c.assunto,
     corpo: c.corpo,
     marca: c.marca,
+    logo: c.logo_id,
     botaoTexto: c.botao_texto,
     botaoLink: c.botao_link,
     criadaEm: c.criada_em,

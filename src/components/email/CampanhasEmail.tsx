@@ -46,9 +46,10 @@ type EnvioEmail = {
   produto: string | null;
   produtoCor: string | null;
 };
-type DetalheEmail = CampanhaEmail & { corpo: string; marca: string | null; botaoTexto: string | null; botaoLink: string | null; envios: EnvioEmail[] };
-type MarcaEmail = { chave: string; nome: string; cor: string; fundo: "escuro" | "claro"; logo: string | null };
-type VisualEmail = { marca: string; botaoTexto: string; botaoLink: string };
+type DetalheEmail = CampanhaEmail & { corpo: string; logo: string | null; marca: string | null; botaoTexto: string | null; botaoLink: string | null; envios: EnvioEmail[] };
+type MarcaEmail = { chave: string; nome: string; cor: string; fundo: "escuro" | "claro"; logoId: string | null; logo: string | null };
+type LogoEmail = { id: string; nome: string; marca: string; fundo: "escuro" | "claro"; altura: number; enviada: boolean; logo: string };
+type VisualEmail = { marca: string; logo: string; botaoTexto: string; botaoLink: string };
 
 const dataCurta = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 const campo = "min-h-11 w-full border border-borda bg-podio px-3 text-sm text-tatame placeholder:text-apoio focus:border-tatame focus:outline-none";
@@ -80,6 +81,29 @@ function PreviaHtml({ html, altura = 420, ajustar = false }: { html: string; alt
       style={{ height: ajustar ? alt : altura }}
       className="w-full border-0 bg-white"
     />
+  );
+}
+
+function useLogos() {
+  return useQuery({ queryKey: ["email", "logos"], queryFn: () => api<LogoEmail[]>("email/logos"), staleTime: 5 * 60_000 });
+}
+
+/** Miniatura da logo sobre o fundo em que ela vai aparecer no e-mail. */
+function MiniLogo({ l, ativo, onClick, rotulo }: { l: { logo: string; fundo: "escuro" | "claro"; nome: string }; ativo: boolean; onClick: () => void; rotulo?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={ativo}
+      title={l.nome}
+      className={cn(
+        "flex h-14 w-36 shrink-0 items-center justify-center border-2 px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-limao",
+        ativo ? "border-limao" : "border-transparent hover:border-degrau-2",
+      )}
+      style={{ background: l.fundo === "claro" ? "#FFFFFF" : "#0A0A0A" }}
+    >
+      <img src={l.logo} alt={rotulo ?? l.nome} className="max-h-8 w-auto max-w-full object-contain" />
+    </button>
   );
 }
 
@@ -400,26 +424,71 @@ function lerArquivo(arquivo: File) {
   });
 }
 
+/** Faixa escura ou clara? Mede o brilho da parte visível da logo (texto branco → faixa escura). */
+function medirLogo(url: string) {
+  return new Promise<{ fundo: "escuro" | "claro"; altura: 36 | 48 }>((ok) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const c = document.createElement("canvas");
+        c.width = Math.min(200, img.width);
+        c.height = Math.max(1, Math.round((img.height * c.width) / img.width));
+        const ctx = c.getContext("2d")!;
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        const d = ctx.getImageData(0, 0, c.width, c.height).data;
+        let soma = 0;
+        let n = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 3]! < 128) continue;
+          soma += (0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!) / 255;
+          n++;
+        }
+        ok({ fundo: n && soma / n < 0.45 ? "claro" : "escuro", altura: img.width / img.height < 3.2 ? 48 : 36 });
+      } catch {
+        ok({ fundo: "escuro", altura: 36 });
+      }
+    };
+    img.onerror = () => ok({ fundo: "escuro", altura: 36 });
+    img.src = url;
+  });
+}
+
 function MarcasEmail() {
   const qc = useQueryClient();
   const { data: marcas, isPending } = useMarcas();
+  const { data: logos } = useLogos();
   const [erro, setErro] = useState<string | null>(null);
-  const salvar = useMutation({
-    mutationFn: ({ chave, corpo }: { chave: string; corpo: unknown }) => api(`email/marcas/${chave}`, { method: "PUT", body: JSON.stringify(corpo) }),
-    onSuccess: () => {
-      setErro(null);
-      qc.invalidateQueries({ queryKey: ["email", "marcas"] });
-      qc.invalidateQueries({ queryKey: ["email", "previa"] });
-    },
+  const atualizar = () => {
+    setErro(null);
+    qc.invalidateQueries({ queryKey: ["email", "marcas"] });
+    qc.invalidateQueries({ queryKey: ["email", "logos"] });
+    qc.invalidateQueries({ queryKey: ["email", "previa"] });
+  };
+  const escolher = useMutation({
+    mutationFn: ({ chave, logoId }: { chave: string; logoId: string }) => api(`email/marcas/${chave}`, { method: "PUT", body: JSON.stringify({ logoId }) }),
+    onSuccess: atualizar,
     onError: (e) => setErro(e.message),
   });
+  const enviar = useMutation({
+    mutationFn: (corpo: unknown) => api("email/logos", { method: "POST", body: JSON.stringify(corpo) }),
+    onSuccess: atualizar,
+    onError: (e) => setErro(e.message),
+  });
+  const apagar = useMutation({
+    mutationFn: (id: string) => api(`email/logos/${id}`, { method: "DELETE" }),
+    onSuccess: atualizar,
+    onError: (e) => setErro(e.message),
+  });
+  const ocupado = escolher.isPending || enviar.isPending || apagar.isPending;
 
-  async function trocar(m: MarcaEmail, arquivo: File | undefined) {
+  async function subir(m: MarcaEmail, arquivo: File | undefined) {
     if (!arquivo) return;
     if (!["image/png", "image/jpeg", "image/gif"].includes(arquivo.type)) return setErro("Use PNG, JPG ou GIF (os e-mails não mostram SVG nem WebP).");
     if (arquivo.size > 300 * 1024) return setErro("Logo grande demais: até 300 KB.");
     try {
-      salvar.mutate({ chave: m.chave, corpo: { ...(await lerArquivo(arquivo)), fundo: m.fundo } });
+      const a = await lerArquivo(arquivo);
+      const medida = await medirLogo(`data:${a.mime};base64,${a.dados}`);
+      enviar.mutate({ ...a, ...medida, marca: m.chave, nome: arquivo.name.replace(/\.[a-z]+$/i, "").slice(0, 60) });
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não deu para ler o arquivo.");
     }
@@ -430,7 +499,8 @@ function MarcasEmail() {
       <div>
         <p className="font-titulo text-[13px] text-tatame">Marcas dos e-mails</p>
         <p className="mt-1 text-sm text-apoio">
-          A logo de cada produto fica guardada aqui e vai embutida no próprio e-mail (não depende de site). Use PNG com fundo transparente, de preferência larga (ex.: 900×180).
+          Todas as versões de logo ficam guardadas aqui. Toque numa para virar a padrão da marca; na campanha dá para escolher outra. A logo vai embutida no próprio
+          e-mail. Para enviar uma nova, use PNG com fundo transparente.
         </p>
       </div>
       {isPending && <SkeletonLinhas linhas={3} altura="h-16" />}
@@ -440,49 +510,57 @@ function MarcasEmail() {
         </p>
       )}
       <ul className="flex flex-col gap-2">
-        {marcas?.map((m) => (
-          <li key={m.chave} className="flex flex-col gap-2 border border-borda p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-2 text-sm font-semibold text-tatame">
-                <span aria-hidden className="size-2.5" style={{ background: m.cor }} />
-                {m.nome}
-              </span>
-              <span className={cn("text-[11px] font-semibold uppercase tracking-rotulo", m.logo ? "text-limao" : "text-alerta")}>{m.logo ? "Pronta" : "Sem logo"}</span>
-            </div>
-            <div className="flex h-16 items-center px-4" style={{ background: m.fundo === "claro" ? "#FFFFFF" : "#0A0A0A", borderBottom: `4px solid ${m.cor}` }}>
-              {m.logo ? (
-                <img src={m.logo} alt={`Logo ${m.nome}`} className="h-8 w-auto max-w-[240px] object-contain" />
-              ) : (
-                <span className={cn("font-titulo text-[14px]", m.fundo === "claro" ? "text-podio" : "text-tatame")}>{m.nome}</span>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <label className={cn(botaoBorda, "cursor-pointer")}>
-                {m.logo ? "Trocar logo" : "Enviar logo"}
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/gif"
-                  className="sr-only"
-                  disabled={salvar.isPending}
-                  onChange={(e) => {
-                    void trocar(m, e.target.files?.[0]);
-                    e.target.value = "";
-                  }}
-                />
-              </label>
-              {m.logo && (
-                <button
-                  type="button"
-                  className={botaoBorda}
-                  disabled={salvar.isPending}
-                  onClick={() => salvar.mutate({ chave: m.chave, corpo: { fundo: m.fundo === "claro" ? "escuro" : "claro" } })}
+        {marcas?.map((m) => {
+          const daMarca = (logos ?? []).filter((l) => l.marca === m.chave);
+          return (
+            <li key={m.chave} className="flex flex-col gap-2 border border-borda p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 text-sm font-semibold text-tatame">
+                  <span aria-hidden className="size-2.5" style={{ background: m.cor }} />
+                  {m.nome}
+                </span>
+                <span className={cn("text-[11px] font-semibold uppercase tracking-rotulo", m.logo ? "text-apoio" : "text-alerta")}>
+                  {m.logo ? `${daMarca.length} ${daMarca.length === 1 ? "versão" : "versões"}` : "Sem logo"}
+                </span>
+              </div>
+              <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1">
+                {daMarca.map((l) => (
+                  <div key={l.id} className="relative shrink-0">
+                    <MiniLogo l={l} ativo={m.logoId === l.id} onClick={() => !ocupado && escolher.mutate({ chave: m.chave, logoId: l.id })} />
+                    {l.enviada && (
+                      <button
+                        type="button"
+                        aria-label={`Apagar ${l.nome}`}
+                        title="Apagar esta logo"
+                        disabled={ocupado}
+                        onClick={() => apagar.mutate(l.id)}
+                        className="absolute right-0 top-0 flex size-6 items-center justify-center bg-podio/80 text-xs text-apoio hover:text-alerta"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                ))}
+                <label
+                  className={cn("flex h-14 w-28 shrink-0 cursor-pointer items-center justify-center gap-1 border-2 border-dashed border-borda text-xs font-semibold text-apoio hover:border-tatame hover:text-tatame", ocupado && "opacity-40")}
                 >
-                  Faixa {m.fundo === "claro" ? "escura" : "clara"}
-                </button>
-              )}
-            </div>
-          </li>
-        ))}
+                  <Icone icone={Plus} className="size-4" />
+                  Enviar
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/gif"
+                    className="sr-only"
+                    disabled={ocupado}
+                    onChange={(e) => {
+                      void subir(m, e.target.files?.[0]);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+              </div>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
@@ -602,7 +680,7 @@ function Detalhe({ id, aoVoltar }: { id: number; aoVoltar: () => void }) {
   const [progresso, setProgresso] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const previa = usePrevia(
-    { assunto: c?.assunto ?? "", corpo: c?.corpo ?? "", marca: c?.marca ?? "", botaoTexto: c?.botaoTexto ?? "", botaoLink: c?.botaoLink ?? "" },
+    { assunto: c?.assunto ?? "", corpo: c?.corpo ?? "", marca: c?.marca ?? "", logo: c?.logo ?? "", botaoTexto: c?.botaoTexto ?? "", botaoLink: c?.botaoLink ?? "" },
     !!c,
   );
 
@@ -731,9 +809,11 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
   useEffect(() => {
     if (visual || !marcas) return;
     const m = marcas.find((x) => x.logo) ?? null;
-    setVisual({ marca: m?.chave ?? "", botaoTexto: "Falar no WhatsApp", botaoLink: linkWhats(m?.nome ?? null) });
+    setVisual({ marca: m?.chave ?? "", logo: "", botaoTexto: "Falar no WhatsApp", botaoLink: linkWhats(m?.nome ?? null) });
   }, [marcas, visual, linkWhats]);
-  const v = visual ?? { marca: "", botaoTexto: "", botaoLink: "" };
+  const v = visual ?? { marca: "", logo: "", botaoTexto: "", botaoLink: "" };
+  const { data: logos } = useLogos();
+  const logosDaMarca = (logos ?? []).filter((l) => l.marca === v.marca);
   const marcaAtual = marcas?.find((m) => m.chave === v.marca) ?? null;
   // O número do WhatsApp chega depois: completa o link se ele ainda estiver vazio.
   const linkPadrao = linkWhats(marcaAtual?.nome ?? null);
@@ -744,7 +824,7 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
     const m = marcas?.find((x) => x.chave === chave) ?? null;
     // Link do WhatsApp acompanha a marca; link próprio fica como está.
     const link = !v.botaoLink || v.botaoLink.startsWith("https://wa.me/") ? linkWhats(m?.nome ?? null) : v.botaoLink;
-    setVisual({ ...v, marca: chave, botaoLink: link });
+    setVisual({ ...v, marca: chave, logo: "", botaoLink: link });
   }
   const [teste, setTeste] = useState(status.data?.remetente?.email ?? "");
   const [msgTeste, setMsgTeste] = useState<string | null>(null);
@@ -776,7 +856,7 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
   const comVisual = !!v.marca && !corpoHtml;
   const previa = usePrevia({ assunto, corpo, leadId: [...selecionados][0], ...v }, passo === 1 && (comVisual || corpoHtml));
   // HTML pronto não usa o botão nem a faixa da marca (só a {logo}, se tiver).
-  const dadosVisual = corpoHtml ? { marca: v.marca } : v;
+  const dadosVisual = corpoHtml ? { marca: v.marca, logo: v.logo } : v;
 
   async function mandarTeste() {
     setMsgTeste(null);
@@ -866,6 +946,21 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
                   </label>
                 )}
               </div>
+              {marcaAtual && logosDaMarca.length > 1 && (
+                <div className="flex flex-col gap-1.5">
+                  <span className="rotulo">Logo</span>
+                  <div className="flex gap-2 overflow-x-auto pb-1">
+                    {logosDaMarca.map((l) => (
+                      <MiniLogo
+                        key={l.id}
+                        l={l}
+                        ativo={(v.logo || marcaAtual.logoId) === l.id}
+                        onClick={() => setVisual({ ...v, logo: l.id === marcaAtual.logoId ? "" : l.id })}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
               {!corpoHtml && v.botaoTexto.trim() && (
                 <label className="flex flex-col gap-1.5">
                   <span className="rotulo">Link do botão</span>
