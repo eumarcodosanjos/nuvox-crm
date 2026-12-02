@@ -786,11 +786,11 @@ const resumo = (l: LinhaEnvio[]) => ({
 });
 
 export async function listarCampanhas() {
-  const camps = await consultar<{ id: number; nome: string; assunto: string; criada_em: string }>(
-    `SELECT id, nome, assunto, criada_em FROM campanhas_email ORDER BY id DESC LIMIT 100`,
+  const camps = await consultar<{ id: number; nome: string; assunto: string; criada_em: string; marca: string | null }>(
+    `SELECT id, nome, assunto, criada_em, marca FROM campanhas_email ORDER BY id DESC LIMIT 100`,
   );
   const todos = await envios(null);
-  return camps.map((c) => ({ id: c.id, nome: c.nome, assunto: c.assunto, criadaEm: c.criada_em, ...resumo(todos.filter((e) => e.campanha_id === c.id)) }));
+  return camps.map((c) => ({ id: c.id, nome: c.nome, assunto: c.assunto, marca: c.marca, criadaEm: c.criada_em, ...resumo(todos.filter((e) => e.campanha_id === c.id)) }));
 }
 
 export async function detalheCampanha(id: number) {

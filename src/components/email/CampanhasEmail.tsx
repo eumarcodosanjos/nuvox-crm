@@ -34,7 +34,7 @@ type StatusEmail = {
   } | null;
 };
 type ResumoEmail = { total: number; pendentes: number; enviados: number; falhas: number; descadastros: number };
-type CampanhaEmail = ResumoEmail & { id: number; nome: string; assunto: string; criadaEm: string };
+type CampanhaEmail = ResumoEmail & { id: number; nome: string; assunto: string; marca: string | null; criadaEm: string };
 type EnvioEmail = {
   id: number;
   leadId: number | null;
@@ -56,20 +56,29 @@ const botaoLimao = "flex min-h-11 items-center justify-center gap-2 bg-limao px-
 const botaoBorda =
   "flex min-h-11 items-center justify-center gap-2 border border-borda px-4 text-[11px] font-semibold uppercase tracking-rotulo text-tatame hover:border-tatame disabled:opacity-40";
 const MAX = 500;
+const botaoPeq =
+  "flex min-h-11 items-center justify-center gap-1.5 px-3 text-[13px] font-semibold disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-limao";
 
 /** Mesmo critério do servidor: o texto é um HTML pronto? */
 const ehHtml = (t: string) =>
   /^\s*(<!doctype\s+html|<html[\s>])/i.test(t) || /<\/?(table|div|p|br|body|a|img|h[1-6]|span|td|tr)[\s/>]/i.test(t);
 
 /** Prévia do e-mail HTML num quadro isolado (sem scripts, sem acesso ao CRM). */
-function PreviaHtml({ html, altura = 420 }: { html: string; altura?: number }) {
+function PreviaHtml({ html, altura = 420, ajustar = false }: { html: string; altura?: number; ajustar?: boolean }) {
+  const [alt, setAlt] = useState(altura);
   return (
     <iframe
       title="Prévia do e-mail"
-      sandbox=""
+      // Sem scripts; "allow-same-origin" só para medir a altura do conteúdo e mostrar o e-mail inteiro.
+      sandbox={ajustar ? "allow-same-origin" : ""}
       srcDoc={html}
-      style={{ height: altura }}
-      className="w-full border border-borda bg-white"
+      onLoad={(e) => {
+        if (!ajustar) return;
+        const doc = e.currentTarget.contentDocument;
+        if (doc) setAlt(Math.max(200, doc.body.scrollHeight + 8));
+      }}
+      style={{ height: ajustar ? alt : altura }}
+      className="w-full border-0 bg-white"
     />
   );
 }
@@ -142,17 +151,28 @@ export function CampanhasEmail() {
     });
 
   return (
-    <div className="flex flex-col gap-4">
-      <ResumoConfig status={status.data} carregando={status.isPending} aoAbrir={() => setConfig(true)} />
+    <div className="flex flex-col gap-3">
       {!id && (
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={botaoLimao} onClick={() => setNova(true)} disabled={!pronto} title={pronto ? undefined : "Termine a configuração do e-mail"}>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="flex min-h-11 shrink-0 items-center gap-1.5 bg-limao px-3.5 text-[13px] font-bold text-podio hover:bg-[#c4ef2d] disabled:opacity-40"
+            onClick={() => setNova(true)}
+            disabled={!pronto}
+            title={pronto ? undefined : "Termine a configuração do e-mail"}
+          >
             <Icone icone={Plus} className="size-4" strokeWidth={3} />
-            Nova campanha de e-mail
+            Nova campanha
           </button>
-          <button type="button" className={botaoBorda} onClick={() => setConfig(true)}>
-            <Icone icone={Settings} className="size-4" />
-            Configurar e-mail
+          <ResumoConfig status={status.data} carregando={status.isPending} aoAbrir={() => setConfig(true)} />
+          <button
+            type="button"
+            onClick={() => setConfig(true)}
+            aria-label="Configurar e-mail"
+            title="Configurar e-mail e marcas"
+            className="ml-auto flex size-11 shrink-0 items-center justify-center text-apoio hover:text-tatame focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-limao"
+          >
+            <Icone icone={Settings} className="size-5" />
           </button>
         </div>
       )}
@@ -171,7 +191,7 @@ export function CampanhasEmail() {
 }
 
 function ResumoConfig({ status: s, carregando, aoAbrir }: { status?: StatusEmail; carregando: boolean; aoAbrir: () => void }) {
-  if (carregando || !s) return <SkeletonLinhas linhas={1} altura="h-12" />;
+  if (carregando || !s) return <span className="h-4 w-40 animate-pulse bg-superficie" />;
   const passos = [
     { ok: s.configurado && !s.erro, texto: "Chaves do Amazon SES na Cloudflare" },
     { ok: !!s.remetente, texto: "Remetente definido" },
@@ -181,29 +201,26 @@ function ResumoConfig({ status: s, carregando, aoAbrir }: { status?: StatusEmail
   const faltam = passos.filter((p) => !p.ok);
   if (!faltam.length && !s.erro) {
     return (
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-l-2 border-limao bg-superficie px-4 py-3 text-sm text-tatame">
-        <Icone icone={MailCheck} className="size-4 text-limao" />
-        Enviando como <strong>{s.remetente?.nome}</strong> &lt;{s.remetente?.email}&gt;
+      <p className="flex min-w-0 items-center gap-1.5 text-xs text-apoio" title={`Enviando como ${s.remetente?.nome} <${s.remetente?.email}>`}>
+        <Icone icone={MailCheck} className="size-4 shrink-0 text-limao" />
+        <span className="truncate">{s.remetente?.email}</span>
         {s.conta && (
-          <span className="num text-xs text-apoio">
-            · {s.conta.enviados24h ?? 0} de {s.conta.limite24h ?? "?"} nas últimas 24 h
+          <span className="num hidden shrink-0 sm:inline">
+            · {s.conta.enviados24h ?? 0}/{(s.conta.limite24h ?? 0).toLocaleString("pt-BR")} hoje
           </span>
         )}
       </p>
     );
   }
   return (
-    <button type="button" onClick={aoAbrir} className="flex flex-col gap-2 border-l-2 border-alerta bg-superficie px-4 py-3 text-left">
-      <span className="rotulo !text-alerta">Falta configurar o e-mail</span>
-      {s.erro && <span className="text-sm text-alerta">{s.erro}</span>}
-      <span className="flex flex-wrap gap-x-4 gap-y-1">
-        {passos.map((p) => (
-          <span key={p.texto} className={cn("flex items-center gap-1.5 text-xs", p.ok ? "text-apoio" : "text-tatame")}>
-            <Icone icone={p.ok ? Check : TriangleAlert} className={cn("size-3.5", p.ok ? "text-limao" : "text-alerta")} />
-            {p.texto}
-          </span>
-        ))}
-      </span>
+    <button
+      type="button"
+      onClick={aoAbrir}
+      title={[s.erro, ...faltam.map((p) => p.texto)].filter(Boolean).join(" · ")}
+      className="flex min-h-11 min-w-0 items-center gap-1.5 text-left text-xs font-semibold text-alerta"
+    >
+      <Icone icone={TriangleAlert} className="size-4 shrink-0" />
+      <span className="truncate">{s.erro ? "Erro no e-mail" : `Falta configurar: ${faltam[0]!.texto.toLowerCase()}`}</span>
     </button>
   );
 }
@@ -492,24 +509,72 @@ function Passo({ n, ok, titulo, children }: { n: number; ok: boolean; titulo: st
 
 function Lista({ aoAbrir }: { aoAbrir: (id: number) => void }) {
   const { data, isPending, isError, error, refetch } = useQuery({ queryKey: ["email", "campanhas"], queryFn: () => api<CampanhaEmail[]>("email/campanhas") });
-  if (isPending) return <SkeletonLinhas linhas={3} altura="h-20" />;
+  const { data: marcas } = useMarcas();
+  if (isPending) return <SkeletonLinhas linhas={4} altura="h-16" />;
   if (isError) return <Erro mensagem={error.message} aoTentar={() => refetch()} />;
   if (!data.length) return <Vazio>Nenhuma campanha de e-mail ainda.</Vazio>;
   return (
-    <ul className="flex flex-col gap-3">
-      {data.map((c) => (
-        <li key={c.id}>
-          <button type="button" onClick={() => aoAbrir(c.id)} className="block w-full border border-borda bg-superficie p-4 text-left hover:border-degrau-2">
-            <p className="truncate text-[15px] font-semibold text-tatame">{c.nome}</p>
-            <p className="num truncate text-xs text-apoio">
-              {c.assunto} · {dataCurta.format(new Date(c.criadaEm))}
-            </p>
-            <Numeros r={c} className="mt-3" />
-          </button>
-        </li>
-      ))}
+    <ul className="-mx-4 border-y border-borda sm:mx-0 sm:border-x">
+      {data.map((c) => {
+        const marca = marcas?.find((m) => m.chave === c.marca) ?? null;
+        const feitos = c.enviados + c.falhas;
+        const parcial = c.total > 0 && feitos < c.total;
+        return (
+          <li key={c.id} className="border-b border-borda last:border-b-0">
+            <button
+              type="button"
+              onClick={() => aoAbrir(c.id)}
+              className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-superficie focus-visible:bg-superficie focus-visible:outline-none"
+            >
+              <span
+                aria-hidden
+                className="mt-0.5 flex size-10 shrink-0 items-center justify-center text-[15px] font-bold"
+                style={{ background: `${marca?.cor ?? "#B5B5B0"}26`, color: marca?.cor ?? "#B5B5B0" }}
+              >
+                {(marca?.nome.replace(/^Nuvox\s*/i, "") || c.nome).slice(0, 1).toUpperCase()}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline gap-2">
+                  <span className="truncate text-[15px] font-semibold text-tatame">{c.nome}</span>
+                  <span className="num ml-auto shrink-0 text-xs text-apoio">{dataLista(c.criadaEm)}</span>
+                </span>
+                <span className="block truncate text-sm text-apoio">{c.assunto}</span>
+                <span className="num mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-apoio">
+                  <span className={cn("flex items-center gap-1", c.enviados && "text-limao")}>
+                    <Icone icone={Send} className="size-3" />
+                    <span>
+                      {c.enviados}
+                      {c.total > 0 && <span className="text-apoio">/{c.total}</span>}
+                      <span className="sr-only"> enviados</span>
+                    </span>
+                  </span>
+                  {c.pendentes > 0 && <span>{c.pendentes} na fila</span>}
+                  {c.falhas > 0 && <span className="text-alerta">{c.falhas} falharam</span>}
+                  {c.descadastros > 0 && <span>{c.descadastros} descadastro{c.descadastros === 1 ? "" : "s"}</span>}
+                  {marca && <span className="truncate">· {marca.nome}</span>}
+                </span>
+                {parcial && (
+                  <span aria-hidden className="mt-1.5 block h-0.5 bg-borda">
+                    <span className="block h-full bg-limao" style={{ width: `${Math.round((feitos / c.total) * 100)}%` }} />
+                  </span>
+                )}
+              </span>
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
+}
+
+/** Data no estilo do Gmail: hora se for hoje, "3 de dez." se for este ano. */
+function dataLista(iso: string) {
+  const d = new Date(iso);
+  const hoje = new Date();
+  const tz = { timeZone: "America/Sao_Paulo" } as const;
+  if (d.toLocaleDateString("pt-BR", tz) === hoje.toLocaleDateString("pt-BR", tz)) return d.toLocaleTimeString("pt-BR", { ...tz, hour: "2-digit", minute: "2-digit" });
+  if (d.getFullYear() === hoje.getFullYear()) return d.toLocaleDateString("pt-BR", { ...tz, day: "numeric", month: "short" });
+  return d.toLocaleDateString("pt-BR", { ...tz, day: "2-digit", month: "2-digit", year: "2-digit" });
 }
 
 function Numeros({ r, className }: { r: ResumoEmail; className?: string }) {
@@ -520,11 +585,11 @@ function Numeros({ r, className }: { r: ResumoEmail; className?: string }) {
     { rotulo: "Descadastros", valor: r.descadastros },
   ];
   return (
-    <dl className={cn("grid grid-cols-2 border-l border-t border-borda sm:grid-cols-4", className)}>
+    <dl className={cn("grid grid-cols-4 divide-x divide-borda border border-borda", className)}>
       {itens.map((i) => (
-        <div key={i.rotulo} className="border-b border-r border-borda px-3 py-2">
-          <dt className="rotulo !text-[10px]">{i.rotulo}</dt>
-          <dd className={cn("num mt-0.5 text-lg font-semibold", i.alerta && i.valor ? "text-alerta" : i.destaque && i.valor ? "text-limao" : "text-tatame")}>{i.valor}</dd>
+        <div key={i.rotulo} className="flex min-w-0 flex-col-reverse px-2 py-1.5 text-center sm:px-3">
+          <dt className="truncate text-[10px] uppercase tracking-normal text-apoio sm:tracking-[0.08em]">{i.rotulo}</dt>
+          <dd className={cn("num text-base font-semibold", i.alerta && i.valor ? "text-alerta" : i.destaque && i.valor ? "text-limao" : "text-tatame")}>{i.valor}</dd>
         </div>
       ))}
     </dl>
@@ -563,46 +628,59 @@ function Detalhe({ id, aoVoltar }: { id: number; aoVoltar: () => void }) {
   }
 
   return (
-    <section className="flex flex-col gap-4">
-      <div className="flex items-start gap-2">
-        <button type="button" onClick={aoVoltar} aria-label="Voltar" className="-ml-3 flex size-11 shrink-0 items-center justify-center text-tatame">
+    <section className="flex flex-col gap-3">
+      {/* Barra do topo, como no Gmail: voltar à esquerda, ações à direita */}
+      <div className="-mx-1 flex items-center gap-1">
+        <button
+          type="button"
+          onClick={aoVoltar}
+          aria-label="Voltar para a lista"
+          className="flex size-11 shrink-0 items-center justify-center text-tatame hover:text-limao focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-limao"
+        >
           <Icone icone={ArrowLeft} className="size-5" />
         </button>
-        <div className="min-w-0 pt-2">
-          <p className="truncate text-[15px] font-semibold text-tatame">{c.nome}</p>
-          <p className="num text-xs text-apoio">
-            {c.assunto} · {dataCurta.format(new Date(c.criadaEm))}
-          </p>
-        </div>
+        <span className="min-w-0 flex-1 truncate text-xs text-apoio">{c.nome}</span>
+        {c.falhas > 0 && (
+          <button type="button" className={cn(botaoPeq, "text-tatame hover:text-limao")} onClick={reenviar} disabled={!!progresso} title="Pôr as falhas na fila de novo">
+            <Icone icone={RotateCcw} className="size-4" />
+            <span className="hidden sm:inline">Reenviar falhas</span>
+          </button>
+        )}
+        {c.pendentes > 0 && (
+          <button type="button" className={cn(botaoPeq, "bg-limao text-podio hover:bg-[#c4ef2d]")} onClick={enviar} disabled={!!progresso}>
+            <Icone icone={Send} className="size-4" />
+            Enviar {c.pendentes}
+          </button>
+        )}
       </div>
-      {previa.data ? (
-        <PreviaHtml html={previa.data.html} altura={520} />
-      ) : (
-        <p className="whitespace-pre-wrap border-l-2 border-borda px-3 text-sm text-apoio">{c.corpo}</p>
-      )}
+
+      {/* Assunto e remetente */}
+      <div>
+        <h2 className="text-lg font-semibold leading-snug text-tatame sm:text-xl">{previa.data?.assunto ?? c.assunto}</h2>
+        <p className="num mt-1 text-xs text-apoio">
+          {dataCurta.format(new Date(c.criadaEm))} · {c.total} destinatário{c.total === 1 ? "" : "s"}
+        </p>
+      </div>
       <Numeros r={c} />
       {(progresso || erro) && (
         <p role={erro ? "alert" : "status"} className={cn("border-l-2 px-3 text-sm", erro ? "border-alerta text-alerta" : "border-limao text-tatame")}>
           {erro ?? progresso}
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
-        {c.pendentes > 0 && (
-          <button type="button" className={botaoLimao} onClick={enviar} disabled={!!progresso}>
-            <Icone icone={Send} className="size-4" />
-            Enviar {c.pendentes} na fila
-          </button>
-        )}
-        {c.falhas > 0 && (
-          <button type="button" className={botaoBorda} onClick={reenviar} disabled={!!progresso}>
-            <Icone icone={RotateCcw} className="size-4" />
-            Pôr falhas na fila de novo
-          </button>
+
+      {/* O e-mail, do tamanho real (sem caixa de rolagem dentro da página) */}
+      <div className="-mx-4 sm:mx-0 sm:border sm:border-borda">
+        {previa.data ? (
+          <PreviaHtml html={previa.data.html} ajustar />
+        ) : (
+          <p className="whitespace-pre-wrap px-4 text-sm text-apoio">{c.corpo}</p>
         )}
       </div>
-      <ul className="divide-y divide-borda border border-borda bg-superficie">
+
+      <p className="rotulo mt-2">Destinatários</p>
+      <ul className="-mx-4 divide-y divide-borda border-y border-borda sm:mx-0 sm:border-x">
         {c.envios.map((e) => (
-          <li key={e.id} className="flex min-h-14 items-center gap-3 px-3 py-2">
+          <li key={e.id} className="flex min-h-12 items-center gap-3 px-4 py-1.5">
             <span aria-hidden className="w-1 self-stretch" style={{ background: e.produtoCor ?? "transparent" }} />
             <span className="min-w-0 flex-1">
               {e.leadId ? (
