@@ -1,20 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Check, Copy, MailCheck, MailX, Plus, RotateCcw, Search, Send, Settings, TriangleAlert } from "lucide-react";
+import { ArrowLeft, Check, Copy, MailCheck, MailX, Plus, RotateCcw, Send, Settings, TriangleAlert } from "lucide-react";
 import { Erro, SkeletonLinhas, Vazio } from "@/components/dashboard/Estados";
 import { Icone } from "@/components/marca/Icone";
-import { COLUNAS, tituloEtapa } from "@/components/pipeline/etapas";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { useLeads } from "@/hooks/useLeads";
 import { useProdutos } from "@/hooks/useProdutos";
 import { api } from "@/lib/api";
-import { normalizar, ROTULO_ETAPA } from "@/lib/formato";
-import { negocioDoLead } from "@/lib/negocio";
-import { UFS } from "@/lib/opcoes";
-import type { Etapa } from "@/lib/tipos";
 import { cn } from "@/lib/utils";
-import { predefinido, TEXTOS_PRONTOS, VAZIO, type ConteudoModelo, type ModeloEmail } from "./modelosEmail";
+import { TEXTOS_PRONTOS, type ConteudoModelo, type ModeloEmail } from "./modelosEmail";
 
 /* ── Tipos da API ──────────────────────────────────────────────── */
 
@@ -57,7 +51,6 @@ const campo = "min-h-11 w-full border border-borda bg-podio px-3 text-sm text-ta
 const botaoLimao = "flex min-h-11 items-center justify-center gap-2 bg-limao px-4 font-titulo text-[12px] text-podio hover:bg-[#c4ef2d] disabled:opacity-40";
 const botaoBorda =
   "flex min-h-11 items-center justify-center gap-2 border border-borda px-4 text-[11px] font-semibold uppercase tracking-rotulo text-tatame hover:border-tatame disabled:opacity-40";
-const MAX = 500;
 const botaoPeq =
   "flex min-h-11 items-center justify-center gap-1.5 px-3 text-[13px] font-semibold disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-limao";
 
@@ -128,18 +121,6 @@ function usePrevia(dados: { assunto: string; corpo: string; leadId?: number; mod
     staleTime: Infinity,
     retry: false,
   });
-}
-
-/** Link do WhatsApp da Nuvox com a mensagem pronta (conversa iniciada pelo lead = grátis). */
-function useLinkWhatsapp() {
-  const { data } = useQuery({
-    queryKey: ["whatsapp", "numero-publico"],
-    queryFn: () => api<{ telefone: string | null }>("whatsapp/numero-publico"),
-    staleTime: Infinity,
-    retry: false,
-  });
-  return (marca: string | null) =>
-    data?.telefone ? `https://wa.me/${data.telefone}?text=${encodeURIComponent(`Olá! Vim pelo e-mail${marca ? ` da ${marca}` : ""} e quero saber mais.`)}` : "";
 }
 
 function useStatusEmail() {
@@ -792,507 +773,173 @@ function Detalhe({ id, aoVoltar }: { id: number; aoVoltar: () => void }) {
 
 /* ── Nova campanha ─────────────────────────────────────────────── */
 
-const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
+/** O corpo salvo usa o renderizador de e-mail já existente, da prévia até o envio. */
+function corpoDaCampanha(texto: string, formato: "texto" | "html", temLogo: boolean) {
+  const corpo = texto.trim();
+  if (!corpo) return "";
+  if (formato === "texto" && !ehHtml(corpo)) return corpo;
+  const html = formato === "html"
+    ? corpo
+    : `<div>${corpo.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\r?\n/g, "<br>")}</div>`;
+  if (!temLogo || /\{logo\}/i.test(html)) return ehHtml(html) ? html : `<div>${html}</div>`;
+  const topo = '<div style="padding:16px 20px">{logo}</div>';
+  return /<body\b[^>]*>/i.test(html) ? html.replace(/<body\b[^>]*>/i, (tag) => tag + topo) : topo + html;
+}
 
 function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }) {
   const qc = useQueryClient();
-  const { data: leads, isPending: carregando } = useLeads();
   const { data: produtos } = useProdutos();
+  const { data: logos, isError: erroLogos } = useLogos();
   const status = useStatusEmail();
-  const [passo, setPasso] = useState<1 | 2>(1);
-  const [nome, setNome] = useState("");
   const [assunto, setAssunto] = useState("");
-  const [corpo, setCorpo] = useState("Olá, {primeiro_nome}!\n\n");
-  const [modelo, setModelo] = useState<ModeloEmail>("editorial");
-  const [conteudo, setConteudo] = useState<ConteudoModelo>(VAZIO);
-  // Texto mexido à mão: trocar marca/modelo não apaga o que a pessoa escreveu.
-  const [editado, setEditado] = useState(false);
-  const mudarConteudo = (parte: Partial<ConteudoModelo>) => {
-    setConteudo((c) => ({ ...c, ...parte }));
-    setEditado(true);
-  };
-  const { data: marcas } = useMarcas();
-  const linkWhats = useLinkWhatsapp();
-  const [visual, setVisual] = useState<VisualEmail | null>(null);
-  // Começa com a primeira marca que já tem logo, e o botão de WhatsApp pronto.
-  useEffect(() => {
-    if (visual || !marcas) return;
-    const m = marcas.find((x) => x.logo) ?? null;
-    const novo = { marca: m?.chave ?? "", logo: "", botaoTexto: "Falar no WhatsApp", botaoLink: linkWhats(m?.nome ?? null) };
-    setVisual(aplicar(novo, "editorial", true));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [marcas, visual, linkWhats]);
-
-  /** Preenche assunto, texto e campos com o texto pronto do modelo daquela marca. */
-  function aplicar(vis: VisualEmail, mod: ModeloEmail, forcar = false): VisualEmail {
-    const p = predefinido(vis.marca, mod);
-    if (!p || (editado && !forcar)) return vis;
-    setAssunto(p.assunto);
-    setCorpo(p.corpo);
-    setConteudo(p.conteudo);
-    setEditado(false);
-    return { ...vis, botaoTexto: p.botaoTexto };
-  }
-  /** Começa de uma campanha pronta: nome, marca, modelo e todos os textos. */
-  function usarPronto(id: string) {
-    const t = TEXTOS_PRONTOS.find((x) => x.id === id);
-    if (!t) return;
-    const m = marcas?.find((x) => x.chave === t.marca) ?? null;
-    setNome(t.nome);
-    setModelo(t.modelo);
-    setAssunto(t.dados.assunto);
-    setCorpo(t.dados.corpo);
-    setConteudo(structuredClone(t.dados.conteudo));
-    setEditado(true);
-    setVisual({ marca: t.marca, logo: "", botaoTexto: t.dados.botaoTexto, botaoLink: linkWhats(m?.nome ?? null) });
-  }
-  function trocarModelo(m: ModeloEmail) {
-    setModelo(m);
-    if (visual) setVisual(aplicar(visual, m));
-  }
-  const v = visual ?? { marca: "", logo: "", botaoTexto: "", botaoLink: "" };
-  const { data: logos } = useLogos();
-  const logosDaMarca = (logos ?? []).filter((l) => l.marca === v.marca);
-  const marcaAtual = marcas?.find((m) => m.chave === v.marca) ?? null;
-  // O número do WhatsApp chega depois: completa o link se ele ainda estiver vazio.
-  const linkPadrao = linkWhats(marcaAtual?.nome ?? null);
-  useEffect(() => {
-    if (visual && !visual.botaoLink && visual.botaoTexto === "Falar no WhatsApp" && linkPadrao) setVisual({ ...visual, botaoLink: linkPadrao });
-  }, [visual, linkPadrao]);
-  function trocarMarca(chave: string) {
-    const m = marcas?.find((x) => x.chave === chave) ?? null;
-    // Link do WhatsApp acompanha a marca; link próprio fica como está.
-    const link = !v.botaoLink || v.botaoLink.startsWith("https://wa.me/") ? linkWhats(m?.nome ?? null) : v.botaoLink;
-    const novo = { ...v, marca: chave, logo: "", botaoLink: link };
-    setVisual(chave ? aplicar(novo, modelo) : novo);
-    if (!chave) setModelo("simples");
-  }
-  const [teste, setTeste] = useState(status.data?.remetente?.email ?? "");
-  const [msgTeste, setMsgTeste] = useState<string | null>(null);
-  const [selecionados, setSelecionados] = useState<Set<number>>(() => new Set());
+  const [texto, setTexto] = useState("");
+  const [formato, setFormato] = useState<"texto" | "html">("texto");
+  const [logo, setLogo] = useState("");
   const [produto, setProduto] = useState("");
-  const [etapa, setEtapa] = useState("");
-  const [uf, setUf] = useState("");
-  const [busca, setBusca] = useState("");
-  const [progresso, setProgresso] = useState<string | null>(null);
-  const [erro, setErro] = useState<string | null>(null);
-
-  const produtoId = produto ? Number(produto) : null;
-  const produtoNome = produtos?.find((p) => p.id === produtoId)?.nome ?? null;
-  const comEmail = useMemo(() => (leads ?? []).filter((l) => l.email && EMAIL_OK.test(l.email.trim())), [leads]);
-  const filtrados = useMemo(() => {
-    const t = normalizar(busca.trim());
-    return comEmail.filter((l) => {
-      const negocio = negocioDoLead(l, produtoId);
-      if (produtoId != null && !negocio) return false;
-      if (etapa && (etapa === "sem" ? !!negocio : negocio?.etapa !== etapa)) return false;
-      if (uf && l.uf !== uf) return false;
-      return !t || normalizar(`${l.nome} ${l.organizacao ?? ""} ${l.email ?? ""} ${l.municipio ?? ""}`).includes(t);
-    });
-  }, [comEmail, produtoId, etapa, uf, busca]);
-  const todosMarcados = filtrados.length > 0 && filtrados.every((l) => selecionados.has(l.id));
-  const enderecos = new Set(comEmail.filter((l) => selecionados.has(l.id)).map((l) => l.email!.trim().toLowerCase())).size;
-  const corpoHtml = ehHtml(corpo);
-  const pronto1 = nome.trim() && assunto.trim() && corpo.trim() && (corpoHtml || !v.botaoTexto.trim() || v.botaoLink.trim());
-  const comVisual = !!v.marca && !corpoHtml;
-  const modeloAtivo: ModeloEmail = comVisual ? modelo : "simples";
-  const previa = usePrevia(
-    { assunto, corpo, leadId: [...selecionados][0], ...v, modelo: modeloAtivo, conteudo: modeloAtivo === "simples" ? null : conteudo },
-    passo === 1 && (comVisual || corpoHtml),
-  );
-  // HTML pronto não usa o botão nem a faixa da marca (só a {logo}, se tiver).
-  const dadosVisual = corpoHtml ? { marca: v.marca, logo: v.logo } : { ...v, modelo: modeloAtivo, conteudo: modeloAtivo === "simples" ? undefined : conteudo };
-
-  async function mandarTeste() {
-    setMsgTeste(null);
-    try {
-      await api("email/teste", { method: "POST", body: JSON.stringify({ assunto, corpo, para: teste, leadId: [...selecionados][0], ...dadosVisual }) });
-      setMsgTeste(`Enviado para ${teste}. Confira a caixa de entrada (e o spam).`);
-    } catch (e) {
-      setMsgTeste(e instanceof Error ? e.message : "Não deu para enviar o teste.");
-    }
-  }
-
-  async function criarEEnviar() {
-    setErro(null);
-    try {
+  const [quantidade, setQuantidade] = useState("");
+  const [verPrevia, setVerPrevia] = useState(false);
+  const [destinoTeste, setDestinoTeste] = useState<string | null>(null);
+  const [progresso, setProgresso] = useState("");
+  const [revisar, setRevisar] = useState(false);
+  const logoAtual = logos?.find((l) => l.id === logo);
+  const corpo = corpoDaCampanha(texto, formato, !!logoAtual);
+  const publico = useQuery({
+    queryKey: ["email", "publico", produto],
+    queryFn: () => api<{ disponiveis: number; exemplo: number | null; limite: number }>(
+      `email/publico?produto=${encodeURIComponent(produto)}`,
+    ),
+  });
+  const maximo = publico.data ? Math.min(publico.data.disponiveis, publico.data.limite) : 0;
+  const qtd = Number(quantidade);
+  const mensagem = { assunto: assunto.trim(), corpo, marca: logoAtual?.marca ?? "", logo: logoAtual?.id ?? "" };
+  const corpoGrande = mensagem.corpo.length > 200000;
+  const pronta = !!mensagem.assunto && !!mensagem.corpo && !corpoGrande;
+  const previa = usePrevia({ ...mensagem, leadId: publico.data?.exemplo ?? undefined }, verPrevia && pronta);
+  const para = destinoTeste ?? status.data?.remetente?.email ?? "";
+  const teste = useMutation({
+    mutationFn: () => api("email/teste", {
+      method: "POST",
+      body: JSON.stringify({ ...mensagem, para, leadId: publico.data?.exemplo }),
+    }),
+  });
+  const enviar = useMutation({
+    mutationFn: async () => {
       const nova = await api<{ id: number; destinatarios: number }>("email/campanhas", {
         method: "POST",
-        body: JSON.stringify({ nome, assunto, corpo, leadIds: [...selecionados], ...dadosVisual }),
+        body: JSON.stringify({ ...mensagem, nome: mensagem.assunto, produtoId: produto || null, quantidade: qtd }),
       });
       setProgresso(`0 de ${nova.destinatarios} enviados`);
-      await enviarTudo(nova.id, (e, f, r) => setProgresso(`${e} de ${e + f + r} enviados${f ? ` · ${f} falharam` : ""}`));
-      qc.invalidateQueries({ queryKey: ["email"] });
-      aoFechar(nova.id);
-    } catch (e) {
-      setErro(e instanceof Error ? e.message : "Não deu para criar a campanha.");
-      setProgresso(null);
-      qc.invalidateQueries({ queryKey: ["email"] });
-    }
+      try {
+        await enviarTudo(nova.id, (e, f, r) => setProgresso(`${e} de ${e + f + r} enviados${f ? ` · ${f} falharam` : ""}`));
+      } finally {
+        void qc.invalidateQueries({ queryKey: ["email"] });
+        aoFechar(nova.id);
+      }
+    },
+  });
+  const podeEnviar = pronta && Number.isInteger(qtd) && qtd > 0 && qtd <= maximo;
+  const ocupado = enviar.isPending || teste.isPending;
+  const produtoNome = produtos?.find((p) => String(p.id) === produto)?.nome;
+
+  function usarTextoPronto(id: string) {
+    const pronto = TEXTOS_PRONTOS.find((t) => t.id === id);
+    if (!pronto) return;
+    const { assunto, corpo, conteudo: c } = pronto.dados;
+    setAssunto(assunto);
+    setFormato("texto");
+    setTexto([c.titulo, c.subtitulo, corpo, ...c.beneficios.map(({ t, d }) => `• ${t}${d ? `: ${d}` : ""}`), c.fechamentoTitulo, c.fechamentoTexto, c.assinatura].filter(Boolean).join("\n\n"));
+    setProduto(/^\d+$/.test(pronto.marca) ? pronto.marca : "");
+    setQuantidade("");
+    setLogo(logos?.find((l) => l.marca === pronto.marca)?.id ?? "");
   }
 
   return (
-    <Dialog open onOpenChange={(v) => !v && !progresso && aoFechar()}>
+    <Dialog open onOpenChange={(v) => !v && !ocupado && aoFechar()}>
       <DialogContent className="flex max-w-2xl flex-col overflow-hidden p-5 sm:p-6">
         <DialogTitle>Nova campanha de e-mail</DialogTitle>
-        <DialogDescription>
-          {passo === 1
-            ? "Use {primeiro_nome}, {nome}, {organizacao} e {produto} no texto. O link de descadastro entra sozinho no rodapé."
-            : `Escolha quem recebe (até ${MAX}). Endereço repetido recebe uma vez só; quem se descadastrou nunca recebe.`}
-        </DialogDescription>
+        <DialogDescription className="sr-only">Escreva a mensagem e escolha os destinatários.</DialogDescription>
         <div className="mt-4 min-h-0 flex-1 overflow-y-auto">
-          {passo === 1 ? (
-            <div className="flex flex-col gap-4">
-              <label className="flex flex-col gap-1.5">
-                <span className="rotulo">Começar de uma campanha pronta</span>
-                <select className={campo} defaultValue="" onChange={(e) => usarPronto(e.target.value)}>
-                  <option value="">Em branco (texto padrão do modelo)</option>
-                  {TEXTOS_PRONTOS.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.nome}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1.5">
-                <span className="rotulo">Nome da campanha (só no CRM)</span>
-                <input className={campo} value={nome} maxLength={80} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Academia · placar virtual" />
-              </label>
-              <div className="grid gap-2 sm:grid-cols-[1fr_1.4fr]">
-                <label className="flex flex-col gap-1.5">
-                  <span className="rotulo">Marca</span>
-                  <select className={campo} value={v.marca} onChange={(e) => trocarMarca(e.target.value)}>
-                    <option value="">Sem marca</option>
-                    {marcas?.map((m) => (
-                      <option key={m.chave} value={m.chave}>
-                        {m.nome}
-                        {m.logo ? "" : " (sem logo)"}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div className="flex flex-col gap-1.5">
-                  <span className="rotulo">Modelo</span>
-                  <div className="grid grid-cols-3 border border-borda" role="radiogroup" aria-label="Modelo do e-mail">
-                    {(["simples", "editorial", "destaque"] as const).map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        role="radio"
-                        aria-checked={modeloAtivo === m}
-                        disabled={!v.marca || corpoHtml}
-                        onClick={() => trocarModelo(m)}
-                        className={cn(
-                          "min-h-11 text-[13px] font-semibold disabled:opacity-40",
-                          modeloAtivo === m ? "bg-tatame text-podio" : "text-apoio hover:text-tatame",
-                        )}
-                      >
-                        {m === "simples" ? "Simples" : m === "editorial" ? "Editorial" : "Destaque"}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-              {modeloAtivo !== "simples" && editado && (
-                <button
-                  type="button"
-                  onClick={() => visual && setVisual(aplicar(visual, modelo, true))}
-                  className="self-start text-xs font-semibold text-limao underline underline-offset-4"
-                >
-                  Trocar pelo texto pronto do modelo
-                </button>
-              )}
-              <label className="flex flex-col gap-1.5">
-                <span className="rotulo">Assunto</span>
-                <input
-                  className={campo}
-                  value={assunto}
-                  maxLength={200}
-                  onChange={(e) => {
-                    setAssunto(e.target.value);
-                    setEditado(true);
-                  }}
-                  placeholder="{primeiro_nome}, o placar foi útil?"
-                />
-              </label>
-              {modeloAtivo !== "simples" && (
-                <>
-                  <label className="flex flex-col gap-1.5">
-                    <span className="rotulo">{modeloAtivo === "destaque" ? "Etiqueta (no topo escuro)" : "Frase de destaque (acima do título)"}</span>
-                    <input className={campo} value={conteudo.etiqueta} maxLength={60} onChange={(e) => mudarConteudo({ etiqueta: e.target.value })} />
-                  </label>
-                  <label className="flex flex-col gap-1.5">
-                    <span className="rotulo">Título</span>
-                    <input className={campo} value={conteudo.titulo} maxLength={120} onChange={(e) => mudarConteudo({ titulo: e.target.value })} />
-                  </label>
-                  {modeloAtivo === "destaque" && (
-                    <label className="flex flex-col gap-1.5">
-                      <span className="rotulo">Subtítulo (no topo escuro)</span>
-                      <textarea className={cn(campo, "resize-y py-2.5")} rows={2} value={conteudo.subtitulo} maxLength={300} onChange={(e) => mudarConteudo({ subtitulo: e.target.value })} />
-                    </label>
-                  )}
-                </>
-              )}
-              <label className="flex flex-col gap-1.5">
-                <span className="rotulo">Texto</span>
-                <textarea
-                  className={cn(campo, "resize-y py-2.5")}
-                  rows={modeloAtivo === "simples" ? 10 : 4}
-                  value={corpo}
-                  onChange={(e) => {
-                    setCorpo(e.target.value);
-                    setEditado(true);
-                  }}
-                />
-                {corpoHtml ? (
-                  <span className="text-xs text-limao">
-                    HTML reconhecido: vai como está (o rodapé de descadastro entra sozinho). Escreva <strong>{"{logo}"}</strong> onde a logo da marca deve aparecer. Use cores
-                    no próprio elemento (style="…"): o Gmail ignora o CSS do &lt;head&gt; e o fundo do &lt;body&gt;.
-                  </span>
-                ) : (
-                  <span className="text-xs text-apoio">
-                    Linha em branco separa parágrafos, **texto** fica em negrito e links viram clicáveis. Também pode colar um HTML pronto.
-                  </span>
-                )}
-              </label>
-              {modeloAtivo !== "simples" && (
-                <fieldset className="flex flex-col gap-2">
-                  <legend className="rotulo mb-1.5">Benefícios (até 4)</legend>
-                  {[0, 1, 2, 3].map((i) => {
-                    const b = conteudo.beneficios[i] ?? { t: "", d: "" };
-                    const mudar = (parte: Partial<typeof b>) => {
-                      const lista = [0, 1, 2, 3].map((j) => (j === i ? { ...b, ...parte } : (conteudo.beneficios[j] ?? { t: "", d: "" })));
-                      mudarConteudo({ beneficios: lista });
-                    };
-                    return (
-                      <div key={i} className="grid gap-1.5 sm:grid-cols-[1fr_1.6fr]">
-                        <input className={campo} value={b.t} maxLength={60} onChange={(e) => mudar({ t: e.target.value })} placeholder={`Benefício ${i + 1}`} aria-label={`Benefício ${i + 1}: título`} />
-                        <input className={campo} value={b.d} maxLength={160} onChange={(e) => mudar({ d: e.target.value })} placeholder="Uma linha explicando" aria-label={`Benefício ${i + 1}: descrição`} />
-                      </div>
-                    );
-                  })}
-                </fieldset>
-              )}
-              <div className="grid gap-2 sm:grid-cols-[1fr_1fr]">
-                {!corpoHtml && (
-                  <label className="flex flex-col gap-1.5">
-                    <span className="rotulo">Texto do botão</span>
-                    <input
-                      className={campo}
-                      value={v.botaoTexto}
-                      maxLength={40}
-                      onChange={(e) => setVisual({ ...v, botaoTexto: e.target.value })}
-                      placeholder="Vazio = sem botão"
-                    />
-                  </label>
-                )}
-              </div>
-              {marcaAtual && logosDaMarca.length > 1 && (
-                <div className="flex flex-col gap-1.5">
-                  <span className="rotulo">Logo</span>
-                  <div className="flex gap-2 overflow-x-auto pb-1">
-                    {logosDaMarca.map((l) => (
-                      <MiniLogo
-                        key={l.id}
-                        l={l}
-                        ativo={(v.logo || marcaAtual.logoId) === l.id}
-                        onClick={() => setVisual({ ...v, logo: l.id === marcaAtual.logoId ? "" : l.id })}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
-              {!corpoHtml && v.botaoTexto.trim() && (
-                <label className="flex flex-col gap-1.5">
-                  <span className="rotulo">Link do botão</span>
-                  <input
-                    className={campo}
-                    type="url"
-                    value={v.botaoLink}
-                    onChange={(e) => setVisual({ ...v, botaoLink: e.target.value })}
-                    placeholder="https://wa.me/55…"
-                  />
-                  <span className="text-xs text-apoio">Padrão: abre o WhatsApp da Nuvox com a mensagem pronta (a conversa começada pelo lead é grátis).</span>
-                </label>
-              )}
-              {modeloAtivo === "editorial" && (
-                <label className="flex flex-col gap-1.5">
-                  <span className="rotulo">Linha abaixo do botão</span>
-                  <input className={campo} value={conteudo.linhaBotao} maxLength={160} onChange={(e) => mudarConteudo({ linhaBotao: e.target.value })} placeholder="Ex.: preço ou próximo passo" />
-                </label>
-              )}
-              {modeloAtivo === "destaque" && (
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <label className="flex flex-col gap-1.5">
-                    <span className="rotulo">Faixa final: título</span>
-                    <input className={campo} value={conteudo.fechamentoTitulo} maxLength={100} onChange={(e) => mudarConteudo({ fechamentoTitulo: e.target.value })} />
-                  </label>
-                  <label className="flex flex-col gap-1.5">
-                    <span className="rotulo">Faixa final: texto</span>
-                    <input className={campo} value={conteudo.fechamentoTexto} maxLength={200} onChange={(e) => mudarConteudo({ fechamentoTexto: e.target.value })} />
-                  </label>
-                </div>
-              )}
-              {modeloAtivo !== "simples" && (
-                <label className="flex flex-col gap-1.5">
-                  <span className="rotulo">Assinatura (abaixo do seu nome)</span>
-                  <input className={campo} value={conteudo.assinatura} maxLength={80} onChange={(e) => mudarConteudo({ assinatura: e.target.value })} />
-                </label>
-              )}
-              {marcaAtual && !marcaAtual.logo && (
-                <p className="border-l-2 border-alerta px-3 text-xs text-tatame">
-                  {marcaAtual.nome} ainda não tem logo: o e-mail sai com o nome escrito. Envie a logo em Configurar → Marcas dos e-mails.
-                </p>
-              )}
-              {(comVisual || corpoHtml) &&
-                (previa.data ? (
-                  <PreviaHtml html={previa.data.html} altura={520} />
-                ) : previa.isError ? (
-                  <p role="alert" className="text-xs text-alerta">{previa.error.message}</p>
-                ) : corpoHtml ? (
-                  <PreviaHtml html={corpo} />
-                ) : null)}
-              <div className="flex flex-col gap-1.5">
-                <span className="rotulo">Enviar um teste para</span>
-                <div className="flex gap-2">
-                  <input className={campo} type="email" value={teste} onChange={(e) => setTeste(e.target.value)} aria-label="E-mail de teste" />
-                  <button type="button" className={botaoBorda} onClick={mandarTeste} disabled={!pronto1 || !teste}>
-                    Testar
-                  </button>
-                </div>
-                {msgTeste && <span className="text-xs text-tatame">{msgTeste}</span>}
-              </div>
+          {revisar ? (
+            <div className="space-y-2 text-sm">
+              <p className="font-semibold">Enviar para {qtd} {qtd === 1 ? "endereço" : "endereços"}?</p>
+              <p>{produtoNome ?? "Todos os produtos"} · {mensagem.assunto}</p>
             </div>
           ) : (
-            <div className="flex flex-col gap-3">
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <select value={produto} onChange={(e) => setProduto(e.target.value)} aria-label="Produto" className={campo}>
-                  <option value="">Todos os produtos</option>
-                  {produtos?.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.nome}
-                    </option>
+            <div className="grid gap-3">
+              <label className="grid gap-1 text-sm">Assunto
+                <input className={campo} maxLength={200} value={assunto} onChange={(e) => setAssunto(e.target.value)} />
+              </label>
+              <div className="flex flex-wrap items-end gap-2">
+                <div role="group" aria-label="Formato da mensagem" className="flex gap-1">
+                  {(["texto", "html"] as const).map((f) => (
+                    <button key={f} type="button" aria-pressed={formato === f}
+                      className={cn(botaoBorda, formato === f && "border-limao text-limao")} onClick={() => setFormato(f)}>
+                      {f === "texto" ? "Texto" : "HTML"}
+                    </button>
                   ))}
+                </div>
+                <select aria-label="Usar texto pronto" className={cn(campo, "w-auto max-w-full flex-1")} value="" onChange={(e) => usarTextoPronto(e.target.value)}>
+                  <option value="">Usar texto pronto…</option>
+                  {TEXTOS_PRONTOS.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
                 </select>
-                <select value={etapa} onChange={(e) => setEtapa(e.target.value)} aria-label="Etapa" className={campo}>
-                  <option value="">Todas as etapas</option>
-                  {COLUNAS.map((e) => (
-                    <option key={e} value={e}>
-                      {tituloEtapa(e, produtoNome, true)}
-                    </option>
-                  ))}
-                  <option value="perdido">Perdido</option>
-                  <option value="sem">Sem negócio</option>
-                </select>
-                <select value={uf} onChange={(e) => setUf(e.target.value)} aria-label="UF" className={campo}>
-                  <option value="">Todas as UFs</option>
-                  {UFS.map((u) => (
-                    <option key={u} value={u}>
-                      {u}
-                    </option>
-                  ))}
-                </select>
-                <label className="relative">
-                  <span className="sr-only">Buscar</span>
-                  <Icone icone={Search} className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-apoio" />
-                  <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar" className={cn(campo, "pl-9")} />
+              </div>
+              <label className="grid gap-1 text-sm">Mensagem
+                <textarea className={cn(campo, "min-h-36 py-2", formato === "html" && "font-mono")}
+                  rows={6} value={texto} maxLength={190000} onChange={(e) => setTexto(e.target.value)}
+                  placeholder={formato === "html" ? "Cole seu HTML" : "Escreva ou cole o texto do e-mail"} />
+              </label>
+              {corpoGrande && <p role="alert" className="text-sm text-alerta">A mensagem passou do limite de tamanho.</p>}
+              <div className="flex items-end gap-2">
+                <label className="grid min-w-0 flex-1 gap-1 text-sm">Logo
+                  <select className={campo} value={logo} onChange={(e) => setLogo(e.target.value)}>
+                    <option value="">Sem logo</option>
+                    {logos?.map((l) => <option key={l.id} value={l.id}>{l.nome} · fundo {l.fundo}</option>)}
+                  </select>
+                </label>
+                {logoAtual && <div className={cn("flex h-11 max-w-24 items-center rounded px-2", logoAtual.fundo === "claro" ? "bg-white" : "bg-[#0B0B0B]")}>
+                  <img src={logoAtual.logo} alt={logoAtual.nome} className="max-h-8 max-w-full object-contain" />
+                </div>}
+              </div>
+              {erroLogos && <p role="alert" className="text-sm text-alerta">Não foi possível carregar as logos.</p>}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="grid gap-1 text-sm">Público
+                  <select className={campo} value={produto} onChange={(e) => { setProduto(e.target.value); setQuantidade(""); }}>
+                    <option value="">Todos os produtos</option>
+                    {produtos?.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+                  </select>
+                </label>
+                <label className="grid gap-1 text-sm">Quantidade
+                  <input className={campo} type="number" min={1} max={maximo || undefined} step={1} value={quantidade} onChange={(e) => setQuantidade(e.target.value)} />
                 </label>
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  className="min-h-11 text-xs font-semibold uppercase tracking-rotulo text-tatame hover:text-limao"
-                  onClick={() =>
-                    setSelecionados((s) => {
-                      const n = new Set(s);
-                      if (todosMarcados) filtrados.forEach((l) => n.delete(l.id));
-                      else filtrados.forEach((l) => n.size < MAX && n.add(l.id));
-                      return n;
-                    })
-                  }
-                >
-                  {todosMarcados ? "Desmarcar os filtrados" : `Marcar os ${Math.min(filtrados.length, MAX)} filtrados`}
-                </button>
-                <span className="num text-xs text-apoio">
-                  <span className={cn("font-semibold", selecionados.size > MAX ? "text-alerta" : "text-tatame")}>{selecionados.size}</span> leads ·{" "}
-                  {enderecos} e-mails
-                </span>
-              </div>
-              <div className="border border-borda">
-                {carregando ? (
-                  <div className="p-3">
-                    <SkeletonLinhas linhas={5} altura="h-11" />
+              {publico.isPending ? <p role="status" className="text-xs text-apoio">Consultando destinatários…</p> :
+                publico.isError ? <p role="alert" className="text-sm text-alerta">{publico.error.message}</p> :
+                <p className="text-xs text-apoio">{maximo} disponíveis para esta campanha. Leads mais recentes primeiro.</p>}
+              <details onToggle={(e) => setVerPrevia(e.currentTarget.open)}>
+                <summary className="cursor-pointer text-sm font-semibold">Prévia e teste</summary>
+                {verPrevia && <div className="mt-2 grid gap-2">
+                  {previa.data && <PreviaHtml html={previa.data.html} />}
+                  {previa.isError && <p role="alert" className="text-sm text-alerta">{previa.error.message}</p>}
+                  <div className="flex gap-2">
+                    <input aria-label="E-mail de teste" className={campo} type="email" value={para} onChange={(e) => setDestinoTeste(e.target.value)} />
+                    <button type="button" className={botaoBorda} disabled={!pronta || !para.trim() || ocupado} onClick={() => teste.mutate()}>Enviar teste</button>
                   </div>
-                ) : filtrados.length === 0 ? (
-                  <p className="p-3 text-sm text-apoio">Nenhum lead com e-mail nesse filtro.</p>
-                ) : (
-                  <ul className="divide-y divide-borda">
-                    {filtrados.slice(0, 400).map((l) => {
-                      const negocio = negocioDoLead(l, produtoId);
-                      return (
-                        <li key={l.id}>
-                          <label className="flex min-h-12 cursor-pointer items-center gap-3 px-3 py-2 hover:bg-superficie">
-                            <input
-                              type="checkbox"
-                              checked={selecionados.has(l.id)}
-                              onChange={() =>
-                                setSelecionados((s) => {
-                                  const n = new Set(s);
-                                  if (n.has(l.id)) n.delete(l.id);
-                                  else n.add(l.id);
-                                  return n;
-                                })
-                              }
-                              className="size-5 shrink-0 accent-[#D4FF3D]"
-                            />
-                            <span aria-hidden className="w-1 self-stretch" style={{ background: negocio?.produtoCor ?? "transparent" }} />
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-sm font-semibold text-tatame">{l.nome}</span>
-                              <span className="block truncate text-xs text-apoio">
-                                {[l.email, l.organizacao, negocio ? ROTULO_ETAPA[negocio.etapa as Etapa] : null].filter(Boolean).join(" · ")}
-                              </span>
-                            </span>
-                          </label>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
+                  {teste.isSuccess && <p role="status" className="text-xs">Teste enviado.</p>}
+                  {teste.isError && <p role="alert" className="text-sm text-alerta">{teste.error.message}</p>}
+                </div>}
+              </details>
             </div>
           )}
         </div>
-        {(erro || progresso) && (
-          <p role={erro ? "alert" : "status"} className={cn("mt-3 border-l-2 px-3 text-sm", erro ? "border-alerta text-alerta" : "border-limao text-tatame")}>
-            {erro ?? progresso}
-          </p>
-        )}
+        {enviar.isError && !progresso && <p role="alert" className="mt-3 text-sm text-alerta">{enviar.error.message}</p>}
+        {progresso && <p role="status" className="mt-3 text-sm">{progresso}</p>}
         <div className="mt-4 flex gap-2">
-          {passo === 2 && (
-            <button type="button" className={botaoBorda} onClick={() => setPasso(1)} disabled={!!progresso}>
-              Voltar
-            </button>
-          )}
-          {passo === 1 && (
-            <button type="button" className={botaoBorda} onClick={() => aoFechar()}>
-              Cancelar
-            </button>
-          )}
-          {passo === 1 ? (
-            <button type="button" className={cn(botaoLimao, "flex-1")} disabled={!pronto1} onClick={() => setPasso(2)}>
-              Escolher leads
-            </button>
-          ) : (
-            <button
-              type="button"
-              className={cn(botaoLimao, "flex-1")}
-              disabled={!selecionados.size || selecionados.size > MAX || !!progresso}
-              onClick={criarEEnviar}
-            >
-              <Icone icone={Send} className="size-4" />
-              {progresso ? "Enviando…" : `Enviar para ${enderecos} e-mails`}
-            </button>
-          )}
+          <button type="button" className={botaoBorda} disabled={ocupado}
+            onClick={() => revisar ? setRevisar(false) : aoFechar()}>{revisar ? "Voltar" : "Cancelar"}</button>
+          <button type="button" className={cn(botaoLimao, "flex-1")} disabled={!podeEnviar || ocupado}
+            onClick={() => revisar ? enviar.mutate() : setRevisar(true)}>
+            {enviar.isPending ? "Enviando…" : revisar ? "Confirmar envio" : "Revisar envio"}
+          </button>
         </div>
       </DialogContent>
     </Dialog>
