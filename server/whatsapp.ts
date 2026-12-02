@@ -310,6 +310,11 @@ export interface NumeroMeta {
   situacao?: string;
   verificacao?: string;
   qualidade?: string;
+  /** Análise do nome de exibição (APPROVED, PENDING_REVIEW, DECLINED…). */
+  statusNome?: string;
+  /** Nome que foi pedido e ainda não virou o nome oficial, com o status do pedido. */
+  nomeNovo?: string;
+  statusNomeNovo?: string;
   emUso: boolean;
 }
 
@@ -398,15 +403,26 @@ export async function statusIntegracao(): Promise<StatusIntegracao> {
               ? assinados.some((a) => a.whatsapp_business_api_data?.id === appId)
               : assinados.length > 0,
         numeros: nums.ok
-          ? (nums.dados.data ?? []).map((n) => ({
-              id: n.id,
-              telefone: n.display_phone_number,
-              nome: n.verified_name,
-              situacao: n.status,
-              verificacao: n.code_verification_status,
-              qualidade: n.quality_rating,
-              emUso: n.id === numeroEmUso,
-            }))
+          ? await Promise.all(
+              (nums.dados.data ?? []).slice(0, 10).map(async (n) => {
+                // Status da análise do nome: consulta à parte, para um campo que a Meta mude não derrubar o diagnóstico.
+                const nome = await graph<{ name_status?: string; new_name_status?: string; new_display_name?: string }>(
+                  `${n.id}?fields=name_status,new_name_status,new_display_name`,
+                );
+                return {
+                  id: n.id,
+                  telefone: n.display_phone_number,
+                  nome: n.verified_name,
+                  situacao: n.status,
+                  verificacao: n.code_verification_status,
+                  qualidade: n.quality_rating,
+                  statusNome: nome.ok ? nome.dados.name_status : undefined,
+                  nomeNovo: nome.ok ? nome.dados.new_display_name : undefined,
+                  statusNomeNovo: nome.ok ? nome.dados.new_name_status : undefined,
+                  emUso: n.id === numeroEmUso,
+                };
+              }),
+            )
           : [],
         erro: nums.ok ? undefined : nums.erro,
       });

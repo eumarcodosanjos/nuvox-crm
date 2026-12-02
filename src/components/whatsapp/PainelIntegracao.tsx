@@ -220,6 +220,15 @@ function Conta({
   );
 }
 
+/** Análise do nome de exibição: texto em português e cor. */
+const STATUS_NOME: Record<string, { texto: string; cor: string }> = {
+  APPROVED: { texto: "Aprovado", cor: "text-limao" },
+  AVAILABLE_WITHOUT_REVIEW: { texto: "Disponível, ainda sem análise", cor: "text-apoio" },
+  PENDING_REVIEW: { texto: "Em análise", cor: "text-[#F5A623]" },
+  DECLINED: { texto: "Recusado", cor: "text-alerta" },
+  EXPIRED: { texto: "Expirado", cor: "text-alerta" },
+};
+
 function Numero({
   numero: n,
   ocupado,
@@ -245,6 +254,25 @@ function Numero({
             Identificação {n.id} ·{" "}
             <span className={conectado ? "text-limao" : "text-alerta"}>{SITUACAO[n.situacao ?? ""] ?? n.situacao ?? "sem situação"}</span>
           </span>
+          {(n.statusNome || n.nomeNovo) && (
+            <span className="block text-xs text-apoio">
+              Nome de exibição:{" "}
+              {n.statusNome && STATUS_NOME[n.statusNome] ? (
+                <span className={cn("font-semibold", STATUS_NOME[n.statusNome]!.cor)}>{STATUS_NOME[n.statusNome]!.texto}</span>
+              ) : (
+                n.statusNome && <span>{n.statusNome}</span>
+              )}
+              {n.nomeNovo && (
+                <span>
+                  {" "}
+                  · pedido “{n.nomeNovo}”
+                  {n.statusNomeNovo && STATUS_NOME[n.statusNomeNovo] ? (
+                    <span className={cn("font-semibold", STATUS_NOME[n.statusNomeNovo]!.cor)}> ({STATUS_NOME[n.statusNomeNovo]!.texto.toLowerCase()})</span>
+                  ) : null}
+                </span>
+              )}
+            </span>
+          )}
         </span>
         {n.emUso ? (
           <span className="text-xs font-semibold uppercase tracking-rotulo text-limao">Em uso no CRM</span>

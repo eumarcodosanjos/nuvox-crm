@@ -60,6 +60,9 @@ export interface NumeroMeta {
   situacao?: string;
   verificacao?: string;
   qualidade?: string;
+  statusNome?: string;
+  nomeNovo?: string;
+  statusNomeNovo?: string;
   emUso: boolean;
 }
 
