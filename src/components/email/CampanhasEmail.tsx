@@ -14,7 +14,7 @@ import { negocioDoLead } from "@/lib/negocio";
 import { UFS } from "@/lib/opcoes";
 import type { Etapa } from "@/lib/tipos";
 import { cn } from "@/lib/utils";
-import { predefinido, VAZIO, type ConteudoModelo, type ModeloEmail } from "./modelosEmail";
+import { predefinido, TEXTOS_PRONTOS, VAZIO, type ConteudoModelo, type ModeloEmail } from "./modelosEmail";
 
 /* ── Tipos da API ──────────────────────────────────────────────── */
 
@@ -833,6 +833,19 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
     setEditado(false);
     return { ...vis, botaoTexto: p.botaoTexto };
   }
+  /** Começa de uma campanha pronta: nome, marca, modelo e todos os textos. */
+  function usarPronto(id: string) {
+    const t = TEXTOS_PRONTOS.find((x) => x.id === id);
+    if (!t) return;
+    const m = marcas?.find((x) => x.chave === t.marca) ?? null;
+    setNome(t.nome);
+    setModelo(t.modelo);
+    setAssunto(t.dados.assunto);
+    setCorpo(t.dados.corpo);
+    setConteudo(structuredClone(t.dados.conteudo));
+    setEditado(true);
+    setVisual({ marca: t.marca, logo: "", botaoTexto: t.dados.botaoTexto, botaoLink: linkWhats(m?.nome ?? null) });
+  }
   function trocarModelo(m: ModeloEmail) {
     setModelo(m);
     if (visual) setVisual(aplicar(visual, m));
@@ -930,6 +943,17 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
         <div className="mt-4 min-h-0 flex-1 overflow-y-auto">
           {passo === 1 ? (
             <div className="flex flex-col gap-4">
+              <label className="flex flex-col gap-1.5">
+                <span className="rotulo">Começar de uma campanha pronta</span>
+                <select className={campo} defaultValue="" onChange={(e) => usarPronto(e.target.value)}>
+                  <option value="">Em branco (texto padrão do modelo)</option>
+                  {TEXTOS_PRONTOS.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.nome}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label className="flex flex-col gap-1.5">
                 <span className="rotulo">Nome da campanha (só no CRM)</span>
                 <input className={campo} value={nome} maxLength={80} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Academia · placar virtual" />

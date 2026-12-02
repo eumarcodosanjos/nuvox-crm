@@ -216,3 +216,38 @@ export function predefinido(marca: string, modelo: ModeloEmail): Predefinido | n
   const p = PRESETS[marca];
   return p ? structuredClone(p[modelo]) : null;
 }
+
+/* ── Textos prontos de campanhas (escolhidos na nova campanha) ───── */
+
+export type TextoPronto = { id: string; nome: string; marca: string; modelo: Exclude<ModeloEmail, "simples">; dados: Predefinido };
+
+export const TEXTOS_PRONTOS: TextoPronto[] = [
+  {
+    id: "academia-fim-de-ano",
+    nome: "Academia · 2027 organizado (exames e matrículas)",
+    marca: "3",
+    modelo: "destaque",
+    dados: {
+      assunto: "{primeiro_nome}, janeiro começa sem planilha?",
+      corpo:
+        "Olá, {primeiro_nome}! Dezembro é a época mais corrida do dojô: exames de faixa, festa de encerramento e as matrículas de janeiro chegando. É o melhor momento para tirar a academia do caderno:",
+      botaoTexto: "Quero testar 7 dias grátis",
+      conteudo: {
+        ...VAZIO,
+        etiqueta: "Para começar 2027 organizado",
+        titulo: "Exames de dezembro. Matrículas de janeiro. Tudo num app.",
+        subtitulo:
+          "Veja quem está apto para a próxima faixa, receba as matrículas novas e deixe as mensalidades no automático antes do ano começar.",
+        beneficios: [
+          { t: "Exames de faixa", d: "O sistema mostra quem está apto pela presença e pelo tempo de faixa." },
+          { t: "Matrícula e carteirinha", d: "Aluno novo cadastrado na hora, com carteirinha digital e QR Code." },
+          { t: "Mensalidades em dia", d: "Lembretes automáticos pelo WhatsApp, sem você cobrar um por um." },
+          { t: "App para pais e alunos", d: "Cada família acompanha presença, faixa e evolução." },
+        ],
+        fechamentoTitulo: "Configure em 10 minutos, ainda este ano",
+        fechamentoTexto: "7 dias grátis. Depois, R$ 59,90/mês ou R$ 599/ano. Cancela em um clique.",
+        assinatura: "Nuvox Academia",
+      },
+    },
+  },
+];

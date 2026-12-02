@@ -76,7 +76,8 @@ export type Pecas = {
   emailContato: string;
 };
 
-const casca = (titulo: string, fundo: string, miolo: string, rodape: string) => `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>${titulo}</title></head>
+const casca = (titulo: string, fundo: string, miolo: string, rodape: string) => `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>${titulo}</title>
+<style>@media only screen and (max-width:520px){.nx-px{padding-left:22px!important;padding-right:22px!important}.nx-h1{font-size:26px!important;line-height:1.18!important}.nx-col{display:block!important;width:100%!important;box-sizing:border-box}.nx-fim{display:block!important;width:100%!important;padding:16px 0 0!important;text-align:left!important}}</style></head>
 <body style="margin:0;padding:0;background:${fundo}">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${fundo}" style="background:${fundo}"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px">
@@ -111,20 +112,20 @@ export function editorial(p: Pecas): string {
   const miolo = `<tr><td bgcolor="#FFFFFF" style="background:#FFFFFF">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 <tr><td bgcolor="${fundoCab}" style="background:${fundoCab};padding:${cabecalhoEscuro ? "16px" : "28px"} 40px ${cabecalhoEscuro ? "16px" : "20px"}">${p.logo ?? nomeEscrito(p, "#111111")}</td></tr>
-${cabecalhoEscuro ? "" : `<tr><td style="padding:0 40px"><div style="height:1px;line-height:1px;font-size:0;background:#ECECE8">&nbsp;</div></td></tr>`}
-<tr><td style="padding:36px 40px 8px;${FONTE}">
+${cabecalhoEscuro ? "" : `<tr><td class="nx-px" style="padding:0 40px"><div style="height:1px;line-height:1px;font-size:0;background:#ECECE8">&nbsp;</div></td></tr>`}
+<tr><td class="nx-px" style="padding:36px 40px 8px;${FONTE}">
 ${p.c.etiqueta ? `<p style="margin:0 0 14px;font-size:13px;font-weight:bold;color:${p.chave === "4" ? "#008A35" : t.forte}">${p.c.etiqueta}</p>` : ""}
-${p.c.titulo ? `<h1 style="margin:0 0 18px;font-size:30px;line-height:1.2;font-weight:bold;color:#111111;letter-spacing:-0.3px">${p.c.titulo}</h1>` : ""}
+${p.c.titulo ? `<h1 class="nx-h1" style="margin:0 0 18px;font-size:30px;line-height:1.2;font-weight:bold;color:#111111;letter-spacing:-0.3px">${p.c.titulo}</h1>` : ""}
 <div style="font-size:16px;line-height:1.65;color:#3D3D3A">${p.corpoHtml}</div>
 </td></tr>
-${beneficios ? `<tr><td style="padding:8px 40px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${beneficios}</table></td></tr>` : ""}
+${beneficios ? `<tr><td class="nx-px" style="padding:8px 40px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${beneficios}</table></td></tr>` : ""}
 ${
   p.botaoTexto && p.botaoLink
-    ? `<tr><td style="padding:20px 40px 0">${botao(p.botaoTexto, p.botaoLink, t.forte, "#FFFFFF")}</td></tr>`
+    ? `<tr><td class="nx-px" style="padding:20px 40px 0">${botao(p.botaoTexto, p.botaoLink, t.forte, "#FFFFFF")}</td></tr>`
     : ""
 }
-${p.c.linhaBotao ? `<tr><td style="padding:12px 40px 0;${FONTE};font-size:13px;line-height:1.5;color:#6B6B66">${p.c.linhaBotao}</td></tr>` : ""}
-<tr><td style="padding:32px 40px 36px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-top:1px solid #ECECE8;padding-top:24px">
+${p.c.linhaBotao ? `<tr><td class="nx-px" style="padding:12px 40px 0;${FONTE};font-size:13px;line-height:1.5;color:#6B6B66">${p.c.linhaBotao}</td></tr>` : ""}
+<tr><td class="nx-px" style="padding:32px 40px 36px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-top:1px solid #ECECE8;padding-top:24px">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
 <td width="44" height="44" align="center" bgcolor="#111111" style="width:44px;height:44px;background:#111111;border-radius:22px;${FONTE};font-size:16px;font-weight:bold;color:#FFFFFF;line-height:44px">${p.remetente.slice(0, 1).toUpperCase()}</td>
 <td style="padding-left:14px;${FONTE}"><strong style="font-size:15px;color:#111111">${p.remetente}</strong>${p.c.assinatura ? `<br><span style="font-size:13px;color:#6B6B66">${p.c.assinatura}</span>` : ""}</td>
@@ -139,34 +140,34 @@ export function destaque(p: Pecas): string {
   const t = temaDe(p.chave);
   const cartao = (b: Beneficio | undefined) =>
     b
-      ? `<td valign="top" width="50%" style="width:50%;padding:6px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#F5F5F2" style="background:#F5F5F2;border-radius:8px;padding:20px;${FONTE}">
+      ? `<td class="nx-col" valign="top" width="50%" style="width:50%;padding:6px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#F5F5F2" style="background:#F5F5F2;border-radius:8px;padding:20px;${FONTE}">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="34" height="34" align="center" bgcolor="${t.escuro}" style="width:34px;height:34px;background:${t.escuro};border-radius:8px;font-size:16px;font-weight:bold;color:${t.viva};line-height:34px">&#10003;</td></tr></table>
 <p style="margin:12px 0 0;font-size:15px;font-weight:bold;color:#111111">${b.t}</p>${b.d ? `<p style="margin:6px 0 0;font-size:13px;line-height:1.5;color:#5A5A56">${b.d}</p>` : ""}
 </td></tr></table></td>`
-      : `<td width="50%" style="width:50%;padding:6px">&nbsp;</td>`;
+      : `<td class="nx-col" width="50%" style="width:50%;padding:0">&nbsp;</td>`;
   const linhas: string[] = [];
   for (let i = 0; i < p.c.beneficios.length; i += 2) linhas.push(`<tr>${cartao(p.c.beneficios[i])}${cartao(p.c.beneficios[i + 1])}</tr>`);
   const temBotao = !!(p.botaoTexto && p.botaoLink);
-  const miolo = `<tr><td bgcolor="${t.escuro}" style="background:${t.escuro};padding:28px 40px 44px;${FONTE}">
+  const miolo = `<tr><td bgcolor="${t.escuro}" class="nx-px" style="background:${t.escuro};padding:28px 40px 44px;${FONTE}">
 ${p.logo ?? nomeEscrito(p, "#FFFFFF")}
 ${p.c.etiqueta ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:34px"><tr><td bgcolor="${t.etiquetaFundo}" style="background:${t.etiquetaFundo};border-radius:999px;padding:6px 12px;font-size:12px;font-weight:bold;color:${t.viva}">${p.c.etiqueta}</td></tr></table>` : `<div style="height:26px;line-height:26px;font-size:0">&nbsp;</div>`}
-${p.c.titulo ? `<h1 style="margin:22px 0 0;font-size:34px;line-height:1.14;font-weight:bold;color:#FFFFFF;letter-spacing:-0.5px">${p.c.titulo}</h1>` : ""}
+${p.c.titulo ? `<h1 class="nx-h1" style="margin:22px 0 0;font-size:34px;line-height:1.14;font-weight:bold;color:#FFFFFF;letter-spacing:-0.5px">${p.c.titulo}</h1>` : ""}
 ${p.c.subtitulo ? `<p style="margin:18px 0 0;font-size:16px;line-height:1.6;color:#C9C9C4">${p.c.subtitulo}</p>` : ""}
 ${temBotao ? `<div style="height:24px;line-height:24px;font-size:0">&nbsp;</div>${botao(p.botaoTexto!, p.botaoLink!, t.viva, "#0B0B0B")}` : ""}
 </td></tr>
 <tr><td bgcolor="${t.viva}" style="background:${t.viva};height:4px;line-height:4px;font-size:0">&nbsp;</td></tr>
-<tr><td bgcolor="#FFFFFF" style="background:#FFFFFF;padding:36px 40px 4px;${FONTE};font-size:16px;line-height:1.65;color:#3D3D3A">${p.corpoHtml}</td></tr>
-${linhas.length ? `<tr><td bgcolor="#FFFFFF" style="background:#FFFFFF;padding:4px 34px 8px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${linhas.join("")}</table></td></tr>` : ""}
+<tr><td bgcolor="#FFFFFF" class="nx-px" style="background:#FFFFFF;padding:36px 40px 4px;${FONTE};font-size:16px;line-height:1.65;color:#3D3D3A">${p.corpoHtml}</td></tr>
+${linhas.length ? `<tr><td bgcolor="#FFFFFF" style="background:#FFFFFF;padding:4px 34px 8px" class="nx-px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${linhas.join("")}</table></td></tr>` : ""}
 ${
   p.c.fechamentoTitulo || p.c.fechamentoTexto
-    ? `<tr><td bgcolor="#FFFFFF" style="background:#FFFFFF;padding:22px 40px 40px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${t.faixa}" style="background:${t.faixa};border-radius:8px;padding:24px;${FONTE}">
+    ? `<tr><td bgcolor="#FFFFFF" class="nx-px" style="background:#FFFFFF;padding:22px 40px 40px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${t.faixa}" style="background:${t.faixa};border-radius:8px;padding:24px;${FONTE}">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
 <td valign="middle">${p.c.fechamentoTitulo ? `<p style="margin:0;font-size:16px;font-weight:bold;color:${t.faixaTitulo}">${p.c.fechamentoTitulo}</p>` : ""}${p.c.fechamentoTexto ? `<p style="margin:4px 0 0;font-size:13px;line-height:1.5;color:${t.faixaTexto}">${p.c.fechamentoTexto}</p>` : ""}</td>
-${temBotao ? `<td valign="middle" align="right" style="padding-left:16px">${botao("Começar", p.botaoLink!, t.escuro, "#FFFFFF", 14, "12px 18px")}</td>` : ""}
+${temBotao ? `<td class="nx-fim" valign="middle" align="right" style="padding-left:16px">${botao("Começar", p.botaoLink!, t.escuro, "#FFFFFF", 14, "12px 18px")}</td>` : ""}
 </tr></table></td></tr></table></td></tr>`
     : `<tr><td bgcolor="#FFFFFF" style="background:#FFFFFF;height:32px;line-height:32px;font-size:0">&nbsp;</td></tr>`
 }
-<tr><td bgcolor="${t.escuro}" style="background:${t.escuro};padding:22px 40px;${FONTE};font-size:13px;color:#FFFFFF"><strong>${p.remetente}</strong>${p.c.assinatura ? ` · ${p.c.assinatura}` : ""}<br><span style="font-size:12px;color:#9A9A95">${p.emailContato}</span></td></tr>`;
+<tr><td bgcolor="${t.escuro}" class="nx-px" style="background:${t.escuro};padding:22px 40px;${FONTE};font-size:13px;color:#FFFFFF"><strong>${p.remetente}</strong>${p.c.assinatura ? ` · ${p.c.assinatura}` : ""}<br><span style="font-size:12px;color:#9A9A95">${p.emailContato}</span></td></tr>`;
   return casca(p.nomeMarca, "#EDEDEA", miolo, rodapeSimples(p, false));
 }
 
