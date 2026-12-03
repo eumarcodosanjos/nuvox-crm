@@ -61,8 +61,8 @@ function apiLocal(): Plugin {
 /** App instalável (PWA): manifesto, ícones e service worker. */
 function appInstalavel() {
   return VitePWA({
-    registerType: "prompt", // avisa "versão nova" em vez de recarregar sozinho no meio do uso
-    injectRegister: false, // o registro fica em src/components/app/AppPwa.tsx
+    registerType: "autoUpdate",
+    injectRegister: false, // registro em AvisosApp
     includeAssets: ["favicon.ico", "simbolo.svg", "icones/apple-touch-icon.png", "icones/favicon-32.png"],
     manifest: {
       id: "/",
