@@ -397,3 +397,50 @@ export const contatosLead = sqliteTable(
   },
   (t) => [index("contatos_lead_data_idx").on(t.lead_id, t.ocorrido_em)],
 );
+
+/* ── Contratos ───────────────────────────────────────────────────── */
+
+export const STATUS_CONTRATO = ["rascunho", "aguardando", "assinado", "encerrado", "cancelado"] as const;
+
+/** Contrato de um cliente com um produto. `dados` guarda os campos do modelo (JSON). Valores em centavos. */
+export const contratos = sqliteTable(
+  "contratos",
+  {
+    id: id(),
+    lead_id: integer("lead_id").notNull().references(() => leads.id),
+    negocio_id: integer("negocio_id").references(() => negocios.id, { onDelete: "set null" }),
+    produto_id: integer("produto_id").notNull().references(() => produtos.id),
+    /** sistemas | academia | combat | govescolar */
+    modelo: text("modelo").notNull(),
+    status: text("status", { enum: STATUS_CONTRATO }).notNull().default("rascunho"),
+    dados: text("dados").notNull(),
+    valor_implantacao: integer("valor_implantacao").notNull().default(0),
+    valor_mensal: integer("valor_mensal").notNull().default(0),
+    inicio: text("inicio"),
+    fim_minimo: text("fim_minimo"),
+    enviado_em: text("enviado_em"),
+    assinado_em: text("assinado_em"),
+    created_at: text("created_at").notNull().default(agora),
+    atualizado_em: text("atualizado_em").notNull().default(agora),
+  },
+  (t) => [
+    check("contratos_status_check", sql`${t.status} IN (${lista(STATUS_CONTRATO)})`),
+    index("contratos_status_idx").on(t.status),
+    index("contratos_lead_idx").on(t.lead_id),
+  ],
+);
+
+/** PDF assinado (gov.br) de cada contrato, em base64. Até ~1,3 MB por arquivo. */
+export const contratosArquivos = sqliteTable(
+  "contratos_arquivos",
+  {
+    id: id(),
+    contrato_id: integer("contrato_id").notNull().references(() => contratos.id, { onDelete: "cascade" }),
+    nome: text("nome").notNull(),
+    mime: text("mime").notNull(),
+    tamanho: integer("tamanho").notNull(),
+    dados: text("dados").notNull(),
+    created_at: text("created_at").notNull().default(agora),
+  },
+  (t) => [uniqueIndex("contratos_arquivos_contrato_idx").on(t.contrato_id)],
+);

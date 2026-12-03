@@ -24,6 +24,8 @@
  *   PATCH  /api/leads/:id              salva lead + negócio (mesmo corpo do POST; etapa pode ser "perdido")
  *   GET    /api/pipeline               negócios abertos + fechados no mês
  *   PATCH  /api/negocios/:id           { etapa }
+ *   GET/POST /api/contratos, GET/PUT/DELETE /api/contratos/:id, POST /api/contratos/:id/status,
+ *   GET/PUT/DELETE /api/contratos/:id/arquivo   contratos por produto; PDF assinado (gov.br) em base64
  *   DELETE /api/leads/:id              exclui lead, negócios, tarefas e conversas (não se for cliente com licença)
  *   PATCH  /api/leads/:id/direcionar   { produtoId?, etapa?, temperatura? }
  *   POST   /api/leads/:id/juntar       { removerId } junta o duplicado neste lead
@@ -68,6 +70,7 @@ import * as whatsapp from "./whatsapp.js";
 import * as email from "./email.js";
 import * as publico from "./publico.js";
 import * as central from "./central.js";
+import * as contratos from "./contratos.js";
 
 const json = (dados: unknown, status = 200) =>
   new Response(JSON.stringify(dados), {
@@ -300,6 +303,25 @@ export async function tratar(req: Request): Promise<Response> {
       if (!pipeline.etapaValida(corpo?.etapa)) return erro("Envie { etapa } com uma etapa válida.", 400);
       const movido = await pipeline.moverNegocio(Number(negocio[1]), corpo.etapa);
       return movido ? json(movido) : erro("Negócio não encontrado.", 404);
+    }
+
+    // Contratos (PDF gerado no navegador; o PDF assinado no gov.br volta por aqui).
+    if (rota === "contratos" && req.method === "GET") return json(await contratos.listarContratos());
+    if (rota === "contratos" && req.method === "POST") return json(await contratos.criarContrato(await req.json().catch(() => null)), 201);
+    const contrato = /^contratos\/(\d+)(?:\/(status|arquivo))?$/.exec(rota);
+    if (contrato) {
+      const id = Number(contrato[1]);
+      if (!contrato[2]) {
+        if (req.method === "GET") return json(await contratos.detalheContrato(id));
+        if (req.method === "PUT") return json(await contratos.salvarContrato(id, await req.json().catch(() => null)));
+        if (req.method === "DELETE") return json(await contratos.excluirContrato(id));
+      } else if (contrato[2] === "status" && req.method === "POST") {
+        return json(await contratos.mudarStatus(id, await req.json().catch(() => null)));
+      } else if (contrato[2] === "arquivo") {
+        if (req.method === "GET") return await contratos.baixarArquivo(id);
+        if (req.method === "PUT") return json(await contratos.anexarArquivo(id, await req.json().catch(() => null)));
+        if (req.method === "DELETE") return json(await contratos.removerArquivo(id));
+      }
     }
 
     const tarefa = /^tarefas\/(\d+)$/.exec(rota);

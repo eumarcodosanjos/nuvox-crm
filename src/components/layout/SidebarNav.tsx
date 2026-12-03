@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { NavLink, useLocation } from "react-router-dom";
 import {
+  FileSignature,
   FileText,
   LayoutDashboard,
   Megaphone,
@@ -27,6 +28,7 @@ export const ITENS_MENU: { rota: string; rotulo: string; icone: LucideIcon }[] =
   { rota: "/pipeline", rotulo: "Pipeline", icone: SquareKanban },
   { rota: "/leads", rotulo: "Leads", icone: UserRound },
   { rota: "/propostas", rotulo: "Propostas", icone: FileText },
+  { rota: "/contratos", rotulo: "Contratos", icone: FileSignature },
   { rota: "/conversas", rotulo: "Conversas", icone: MessageSquare },
   { rota: "/campanhas", rotulo: "Campanhas", icone: Megaphone },
   { rota: "/tarefas", rotulo: "Tarefas", icone: SquareCheck },

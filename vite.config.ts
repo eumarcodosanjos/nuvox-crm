@@ -106,6 +106,8 @@ function appInstalavel() {
     workbox: {
       // A "casca" do app (HTML, JS, CSS, ícones) fica salva para abrir na hora.
       globPatterns: ["**/*.{js,css,html,ico,png,svg,webmanifest}"],
+      // O gerador de PDF (contratos) é pesado e só é usado de vez em quando: baixa na hora, não entra no cache de instalação.
+      globIgnores: ["**/pdfmake-*.js"],
       navigateFallback: "/index.html",
       navigateFallbackDenylist: [/^\/api\//, /^\/privacidade/],
       // Aviso de mensagem nova (Web Push): recebe o "toque" e mostra quem escreveu.

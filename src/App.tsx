@@ -10,6 +10,7 @@ const Pipeline = lazy(() => import("@/pages/Pipeline"));
 const Leads = lazy(() => import("@/pages/Leads"));
 const Conversas = lazy(() => import("@/pages/Conversas"));
 const Campanhas = lazy(() => import("@/pages/Campanhas"));
+const Contratos = lazy(() => import("@/pages/Contratos"));
 
 const EM_BREVE = ["propostas", "tarefas", "clientes", "relatorios"];
 
@@ -53,6 +54,17 @@ export default function App() {
               element={
                 <Suspense fallback={null}>
                   <Campanhas />
+                </Suspense>
+              }
+            />
+          ))}
+          {["/contratos", "/contratos/:id"].map((rota) => (
+            <Route
+              key={rota}
+              path={rota}
+              element={
+                <Suspense fallback={null}>
+                  <Contratos />
                 </Suspense>
               }
             />

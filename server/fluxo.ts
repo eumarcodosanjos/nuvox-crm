@@ -167,6 +167,9 @@ export async function excluirLead(id: number) {
   if ((await consultar(`SELECT 1 FROM licencas WHERE lead_id = ? LIMIT 1`, [id])).length) {
     throw new ErroFluxo("Esse lead é cliente com licença ativa no CRM; não dá para excluir.", 409);
   }
+  if ((await consultar(`SELECT 1 FROM contratos WHERE lead_id = ? LIMIT 1`, [id])).length) {
+    throw new ErroFluxo("Esse lead tem contrato no CRM; não dá para excluir.", 409);
+  }
   await consultar(`DELETE FROM tarefas WHERE lead_id = ? OR negocio_id IN (SELECT id FROM negocios WHERE lead_id = ?)`, [id, id]);
   await consultar(`DELETE FROM mensagens_whatsapp WHERE lead_id = ?`, [id]);
   await consultar(`DELETE FROM negocios WHERE lead_id = ?`, [id]); // propostas e reuniões vão junto (cascade)
@@ -257,7 +260,7 @@ export async function juntarLeads(manterId: number, corpo: unknown) {
   }
   if (sets.length) await consultar(`UPDATE leads SET ${sets.join(", ")} WHERE id = ?`, [...valores, manterId]);
 
-  for (const tabela of ["negocios", "mensagens_whatsapp", "licencas", "campanha_envios", "tarefas", "campanha_email_envios", "contatos_lead"]) {
+  for (const tabela of ["negocios", "mensagens_whatsapp", "licencas", "contratos", "campanha_envios", "tarefas", "campanha_email_envios", "contatos_lead"]) {
     await consultar(`UPDATE ${tabela} SET lead_id = ? WHERE lead_id = ?`, [manterId, removerId]);
   }
   await consultar(`DELETE FROM leads WHERE id = ?`, [removerId]);
@@ -284,7 +287,7 @@ async function unificarNegocios(leadId: number) {
     const fica = lista.reduce((a, b) => ((PESO_ETAPA[b.etapa] ?? 0) > (PESO_ETAPA[a.etapa] ?? 0) ? b : a));
     for (const n of lista) {
       if (n.id === fica.id) continue;
-      for (const tabela of ["propostas", "tarefas", "reunioes_kime"]) {
+      for (const tabela of ["propostas", "tarefas", "reunioes_kime", "contratos"]) {
         await consultar(`UPDATE ${tabela} SET negocio_id = ? WHERE negocio_id = ?`, [fica.id, n.id]);
       }
       await consultar(`DELETE FROM negocios WHERE id = ?`, [n.id]);
