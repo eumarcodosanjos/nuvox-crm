@@ -241,6 +241,7 @@ export async function tratar(req: Request): Promise<Response> {
       if (camp[2] === "enviar" && req.method === "POST") return json(await campanhas.enviarLote(id));
       if (camp[2] === "reenviar-falhas" && req.method === "POST") return json(await campanhas.reenviarFalhas(id));
     }
+    if (rota === "tarefas" && req.method === "GET") return json(await fluxo.listarTarefas());
     if (rota === "tarefas" && req.method === "POST") return json(await fluxo.criarTarefa(await req.json().catch(() => null)), 201);
     if (rota === "respostas") {
       if (req.method === "GET") return json(await fluxo.listarRespostas());

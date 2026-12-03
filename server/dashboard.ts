@@ -223,8 +223,8 @@ export async function listarProdutos(): Promise<ProdutoResumo[]> {
 
 export async function marcarTarefa(id: number, concluida: boolean): Promise<boolean> {
   const linhas = await consultar<{ id: number }>(
-    `UPDATE tarefas SET concluida = ? WHERE id = ? RETURNING id`,
-    [concluida ? 1 : 0, id],
+    `UPDATE tarefas SET concluida_em = CASE WHEN ? = 1 THEN COALESCE(concluida_em, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) ELSE NULL END, concluida = ? WHERE id = ? RETURNING id`,
+    [concluida ? 1 : 0, concluida ? 1 : 0, id],
   );
   return linhas.length > 0;
 }

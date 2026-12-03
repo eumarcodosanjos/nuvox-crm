@@ -1,0 +1,1 @@
+ALTER TABLE `tarefas` ADD `concluida_em` text;

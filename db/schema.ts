@@ -160,6 +160,7 @@ export const tarefas = sqliteTable(
     canal: text("canal", { enum: CANAIS }).notNull(),
     data_hora: text("data_hora").notNull(),
     concluida: integer("concluida", { mode: "boolean" }).notNull().default(false),
+    concluida_em: text("concluida_em"),
     /** Lead da tarefa quando não há negócio (ex.: tarefas criadas pela Central). */
     lead_id: integer("lead_id").references(() => leads.id, { onDelete: "set null" }),
     descricao: text("descricao"),

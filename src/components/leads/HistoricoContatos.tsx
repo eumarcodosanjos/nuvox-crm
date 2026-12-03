@@ -21,6 +21,7 @@ function tempoAteFechar(primeiro: string, fechado: string) {
 
 function tituloEvento(item: HistoricoLead["itens"][number]) {
   if (item.canal === "fechamento") return "Venda fechada";
+  if (item.canal === "tarefa") return "Tarefa concluída";
   const canal = canais[item.canal];
   if (item.status === "falhou") return `${canal} · Falha no envio`;
   if (item.status === "registrado") return canal;
