@@ -1,4 +1,7 @@
+import { useRef, useState } from "react";
 import { Campo, CampoMoeda, Secao, campo } from "./campos";
+import { api } from "@/lib/api";
+import { apenasDigitos, cnpjValido, formatarCnpj, type DadosCnpj } from "@/lib/contratos/cnpj";
 import { escopoPadrao, itensDe, MODELOS, totais, type ChaveModelo, type DadosContrato, type ItemContrato } from "@/lib/contratos/modelos";
 import { cn } from "@/lib/utils";
 
@@ -21,6 +24,41 @@ export function FormContrato({
   aoMudar: (parte: Partial<DadosContrato>) => void;
   desabilitado?: boolean;
 }) {
+  // CNPJ completo e válido → busca a empresa na Receita e preenche o contratante.
+  type Consulta = { estado: "buscando" } | { estado: "ok"; dados: DadosCnpj } | { estado: "erro"; msg: string } | null;
+  const [consulta, setConsulta] = useState<Consulta>(null);
+  const ultimoCnpj = useRef(apenasDigitos(d.contratanteCnpj)); // o CNPJ que já veio salvo não é buscado de novo
+
+  async function buscarCnpj(digitos: string) {
+    setConsulta({ estado: "buscando" });
+    try {
+      const r = await api<DadosCnpj>(`cnpj/${digitos}`);
+      const unico = r.socios.length === 1 ? r.socios[0]! : null;
+      aoMudar({
+        contratanteNome: r.razaoSocial,
+        ...(r.tipo ? { contratanteTipo: r.tipo } : {}),
+        ...(r.endereco ? { contratanteEndereco: r.endereco } : {}),
+        // Só com um único nome na Receita preenche o representante (e sem apagar o que já foi escrito).
+        ...(unico && !d.representanteNome.trim() ? { representanteNome: unico.nome, ...(unico.cargo ? { representanteCargo: unico.cargo } : {}) } : {}),
+      });
+      setConsulta({ estado: "ok", dados: r });
+    } catch (e) {
+      ultimoCnpj.current = ""; // deixa tentar de novo
+      setConsulta({ estado: "erro", msg: e instanceof Error ? e.message : "Não deu para consultar o CNPJ." });
+    }
+  }
+
+  function aoDigitarCnpj(valor: string) {
+    const formatado = formatarCnpj(valor);
+    aoMudar({ contratanteCnpj: formatado });
+    const digitos = apenasDigitos(formatado);
+    if (digitos.length < 14) return setConsulta(null);
+    if (digitos === ultimoCnpj.current) return;
+    ultimoCnpj.current = digitos;
+    if (!cnpjValido(digitos)) return setConsulta({ estado: "erro", msg: "CNPJ inválido: confira os números." });
+    void buscarCnpj(digitos);
+  }
+
   const texto = (k: keyof DadosContrato, rotulo: string, extra?: { dica?: string; className?: string; placeholder?: string }) => (
     <Campo rotulo={rotulo} dica={extra?.dica} className={extra?.className}>
       <input
@@ -75,9 +113,61 @@ export function FormContrato({
       <Secao titulo="Contratante">
         {texto("contratanteNome", "Nome / razão social")}
         <div className="grid gap-3 sm:grid-cols-2">
-          {texto("contratanteCnpj", "CNPJ", { placeholder: "00.000.000/0000-00" })}
+          <Campo rotulo="CNPJ">
+            <input
+              className={cn(campo, "num")}
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="00.000.000/0000-00"
+              disabled={desabilitado}
+              value={d.contratanteCnpj}
+              onChange={(e) => aoDigitarCnpj(e.target.value)}
+            />
+          </Campo>
           {texto("contratanteTipo", "Tipo", { placeholder: "associação privada, empresa, órgão público…" })}
         </div>
+        {consulta?.estado === "buscando" && (
+          <p role="status" className="text-xs text-apoio">
+            Buscando na Receita…
+          </p>
+        )}
+        {consulta?.estado === "erro" && (
+          <p role="alert" className="flex flex-wrap items-center gap-x-3 text-xs text-alerta">
+            {consulta.msg}
+            {cnpjValido(d.contratanteCnpj) && (
+              <button type="button" className="min-h-11 font-semibold underline underline-offset-4" onClick={() => void buscarCnpj(apenasDigitos(d.contratanteCnpj))}>
+                Tentar de novo
+              </button>
+            )}
+          </p>
+        )}
+        {consulta?.estado === "ok" && (
+          <div role="status" className="flex flex-col gap-1.5 border-l-2 border-limao px-3 text-xs text-apoio">
+            <p>
+              <strong className="text-tatame">{consulta.dados.razaoSocial}</strong>
+              {consulta.dados.fantasia && ` (${consulta.dados.fantasia})`} · preenchido pela Receita ({consulta.dados.fonte}). Confira os acentos e o endereço.
+            </p>
+            {consulta.dados.situacao && !/^ativa$/i.test(consulta.dados.situacao) && (
+              <p className="font-semibold text-alerta">Atenção: situação cadastral {consulta.dados.situacao}. Confirme antes de contratar.</p>
+            )}
+            {consulta.dados.socios.length > 0 && !(consulta.dados.socios.length === 1 && d.representanteNome === consulta.dados.socios[0]!.nome) && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span>Representante, segundo a Receita:</span>
+                {consulta.dados.socios.map((sc) => (
+                  <button
+                    key={sc.nome}
+                    type="button"
+                    className="min-h-11 border border-borda px-2.5 text-left font-semibold text-tatame hover:border-tatame"
+                    onClick={() => aoMudar({ representanteNome: sc.nome, ...(sc.cargo ? { representanteCargo: sc.cargo } : {}) })}
+                  >
+                    {sc.nome}
+                    {sc.cargo && <span className="font-normal text-apoio"> · {sc.cargo}</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         {texto("contratanteEndereco", "Endereço da sede", { placeholder: "Rua, nº, bairro, cidade/UF, CEP" })}
         <div className="grid gap-3 sm:grid-cols-2">
           {texto("representanteNome", "Representante legal")}

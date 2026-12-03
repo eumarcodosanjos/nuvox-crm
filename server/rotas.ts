@@ -24,6 +24,7 @@
  *   PATCH  /api/leads/:id              salva lead + negócio (mesmo corpo do POST; etapa pode ser "perdido")
  *   GET    /api/pipeline               negócios abertos + fechados no mês
  *   PATCH  /api/negocios/:id           { etapa }
+ *   GET    /api/cnpj/:14digitos         dados da empresa na Receita (razão social, endereço, sócios)
  *   GET/POST /api/contratos, GET/PUT/DELETE /api/contratos/:id, POST /api/contratos/:id/status,
  *   GET/PUT/DELETE /api/contratos/:id/arquivo   contratos por produto; PDF assinado (gov.br) em base64
  *   DELETE /api/leads/:id              exclui lead, negócios, tarefas e conversas (não se for cliente com licença)
@@ -71,6 +72,7 @@ import * as email from "./email.js";
 import * as publico from "./publico.js";
 import * as central from "./central.js";
 import * as contratos from "./contratos.js";
+import { consultarCnpj } from "./cnpj.js";
 
 const json = (dados: unknown, status = 200) =>
   new Response(JSON.stringify(dados), {
@@ -305,6 +307,9 @@ export async function tratar(req: Request): Promise<Response> {
       return movido ? json(movido) : erro("Negócio não encontrado.", 404);
     }
 
+    // Consulta de CNPJ na Receita (preenche o contrato).
+    const cnpj = /^cnpj\/(\d{14})$/.exec(rota);
+    if (cnpj && req.method === "GET") return json(await consultarCnpj(cnpj[1]!));
     // Contratos (PDF gerado no navegador; o PDF assinado no gov.br volta por aqui).
     if (rota === "contratos" && req.method === "GET") return json(await contratos.listarContratos());
     if (rota === "contratos" && req.method === "POST") return json(await contratos.criarContrato(await req.json().catch(() => null)), 201);
