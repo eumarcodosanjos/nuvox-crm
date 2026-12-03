@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowRight, Check, ChevronRight, Copy, Plus, Search } from "lucide-react";
+import { ArrowRight, CalendarDays, Check, ChevronDown, ChevronRight, Copy, Plus, Search } from "lucide-react";
 import { CabecalhoPagina } from "@/components/app/CabecalhoPagina";
 import { FiltroProduto } from "@/components/app/FiltroProduto";
 import { Erro, SkeletonLinhas, Vazio } from "@/components/dashboard/Estados";
@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { useLeads } from "@/hooks/useLeads";
 import { useProdutoSelecionado } from "@/hooks/useProdutos";
 import { moeda, normalizar, plural } from "@/lib/formato";
-import { cn } from "@/lib/utils";
 import { negocioDoLead } from "@/lib/negocio";
 import type { LeadLista } from "@/lib/tipos";
 
@@ -125,7 +124,7 @@ export default function Leads() {
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
             placeholder="Nome, organização, cidade ou telefone"
-            className="min-h-11 w-full border border-borda bg-superficie pl-9 pr-3 text-sm text-tatame placeholder:text-apoio focus:border-tatame focus:outline-none"
+            className="min-h-11 w-full rounded-lg border border-borda bg-superficie pl-9 pr-3 text-sm text-tatame placeholder:text-apoio focus:border-limao focus:outline-none"
           />
         </label>
         <button
@@ -133,39 +132,34 @@ export default function Leads() {
           onClick={() => setDuplicados(true)}
           aria-label="Leads duplicados"
           title="Leads duplicados"
-          className="flex min-h-11 min-w-11 items-center justify-center gap-2 border border-borda px-3 text-[11px] font-semibold uppercase tracking-rotulo text-tatame hover:border-tatame"
+          className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg border border-borda px-3 text-[11px] font-semibold uppercase tracking-rotulo text-tatame hover:border-tatame"
         >
           <Icone icone={Copy} className="size-4" />
           <span className="hidden sm:inline">Duplicados</span>
         </button>
       </CabecalhoPagina>
 
-      <FiltroProduto className="sm:-mt-2" />
-
-      {lotes.length > 0 && (
-        <div className="-mx-4 overflow-x-auto px-4 sm:-mt-2 sm:mx-0 sm:px-0">
-          <div role="group" aria-label="Filtrar por chegada" className="flex w-max items-center gap-2">
-            <span className="rotulo shrink-0">Chegada</span>
-            {[null, ...lotes].map((l) => {
-              const ativo = (l?.fim ?? null) === loteAtivo?.fim && (l == null) === (loteAtivo == null);
-              return (
-                <button
-                  key={l?.fim ?? "todos"}
-                  type="button"
-                  aria-pressed={ativo}
-                  onClick={() => setLoteFim(l?.fim ?? null)}
-                  className={cn(
-                    "num flex min-h-11 items-center border px-4 text-[11px] font-semibold uppercase tracking-rotulo transition-colors",
-                    ativo ? "border-limao bg-limao text-podio" : "border-borda text-apoio hover:text-tatame",
-                  )}
-                >
-                  {l ? rotuloLote(l) : "Qualquer hora"}
-                </button>
-              );
-            })}
+      <div className="flex flex-col gap-3 rounded-xl border border-borda bg-superficie p-3 sm:-mt-2 lg:flex-row lg:items-center lg:justify-between">
+        <FiltroProduto compacto className="min-w-0" />
+        {lotes.length > 0 && (
+          <div className="flex items-center gap-3 border-t border-borda pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
+            <Icone icone={CalendarDays} className="size-4 shrink-0 text-apoio" />
+            <label htmlFor="chegada-leads" className="shrink-0 text-xs font-medium text-apoio">Chegada</label>
+            <div className="relative min-w-0 flex-1 lg:w-48 lg:flex-none">
+              <select
+                id="chegada-leads"
+                value={loteAtivo?.fim ?? ""}
+                onChange={(e) => setLoteFim(e.target.value ? Number(e.target.value) : null)}
+                className="num min-h-10 w-full appearance-none rounded-lg border border-borda bg-podio py-2 pl-3 pr-9 text-sm text-tatame focus:border-limao focus:outline-none"
+              >
+                <option value="">Todas as datas</option>
+                {lotes.map((l) => <option key={l.fim} value={l.fim}>{rotuloLote(l)} leads</option>)}
+              </select>
+              <Icone icone={ChevronDown} className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-apoio" />
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {criado && (
         <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-l-2 border-limao bg-superficie px-4 py-3 text-sm text-tatame">
