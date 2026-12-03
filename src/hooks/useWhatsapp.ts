@@ -83,6 +83,8 @@ export interface StatusIntegracao {
   avisos: { criadoEm: string; resultado: string; detalhe: string | null }[];
   mensagens: number;
   menuAtivo: boolean;
+  iaAtiva: boolean;
+  iaChave: boolean;
 }
 
 /** Diagnóstico da ligação com a Meta (só carrega quando o painel está aberto). */

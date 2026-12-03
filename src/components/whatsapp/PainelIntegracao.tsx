@@ -112,6 +112,29 @@ export function PainelIntegracao({ aberto }: { aberto: boolean }) {
               </button>
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-3 border border-borda px-3 py-2.5">
+              <span className="min-w-0">
+                <span className="block font-semibold text-tatame">Atendente com IA</span>
+                <span className="block text-xs text-apoio">
+                  Responde sozinho quem escreve, fala do teste grátis e passa para você quando pedem preço, reclamam ou querem uma pessoa.
+                  Quando você responde pelo CRM, ele se cala nessa conversa por 12 horas. {!data.iaChave && "Falta a chave ANTHROPIC_API_KEY no Cloudflare."}
+                </span>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={data.iaAtiva}
+                disabled={acao.isPending || (!data.iaChave && !data.iaAtiva)}
+                onClick={() => acao.mutate({ caminho: "whatsapp/ia", corpo: { ativo: !data.iaAtiva } })}
+                className={cn(
+                  "flex min-h-11 shrink-0 items-center gap-2 border px-3 text-[11px] font-semibold uppercase tracking-rotulo disabled:opacity-40",
+                  data.iaAtiva ? "border-limao bg-limao text-podio" : "border-borda text-apoio hover:border-tatame",
+                )}
+              >
+                {data.iaAtiva ? "Ligado" : "Desligado"}
+              </button>
+            </div>
+
             <AvisosCelular />
 
             <div>

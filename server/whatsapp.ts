@@ -17,6 +17,7 @@ import type { ConversaWhatsapp, MensagemWhatsapp, StatusWhatsapp } from "../src/
 import { variavel } from "./config.js";
 import { consultar } from "./db.js";
 import { moverNegocio } from "./pipeline.js";
+import { atenderComIa, definirIa, iaLigada, iaTemChave, pausarIa } from "./atendenteIa.js";
 import { avisarNovaMensagem } from "./push.js";
 
 const VERSAO_PADRAO = "v27.0";
@@ -190,7 +191,13 @@ export async function receberWebhook(req: Request): Promise<Response> {
         recebidas++;
         // Só reage a mensagens novas (a Meta pode reenviar o mesmo aviso).
         if (nova.length) {
-          await atendimentoAutomatico(m, leadId).catch((e) => console.error("[whatsapp] atendimento automático", e));
+          const menuRespondeu = await atendimentoAutomatico(m, leadId).catch((e) => {
+            console.error("[whatsapp] atendimento automático", e);
+            return true;
+          });
+          if (!menuRespondeu) {
+            await atendimentoComIa(m, leadId).catch((e) => console.error("[whatsapp] atendimento com IA", e));
+          }
         }
       }
 
@@ -336,6 +343,8 @@ export interface StatusIntegracao {
   avisos: { criadoEm: string; resultado: string; detalhe: string | null }[];
   mensagens: number;
   menuAtivo: boolean;
+  iaAtiva: boolean;
+  iaChave: boolean;
 }
 
 /**
@@ -471,6 +480,8 @@ export async function statusIntegracao(): Promise<StatusIntegracao> {
     avisos: avisos.map((a) => ({ criadoEm: a.criado_em, resultado: a.resultado, detalhe: a.detalhe })),
     mensagens: Number(total?.n ?? 0),
     menuAtivo: await menuAtivo(),
+    iaAtiva: await iaLigada(),
+    iaChave: iaTemChave(),
   };
   // Resumo sem segredos, para conferir a integração direto no banco.
   await gravarConfig(
@@ -742,6 +753,15 @@ export async function menuAtivo(): Promise<boolean> {
   return (await lerConfig(CHAVE_MENU)) !== "desligado";
 }
 
+export async function definirIaWhatsapp(corpo: unknown): Promise<{ ativo: boolean }> {
+  const ativo = (corpo as { ativo?: unknown })?.ativo;
+  if (typeof ativo !== "boolean") throw new ErroWhatsapp("Envie { ativo: true | false }.", 400);
+  if (ativo && !iaTemChave()) {
+    throw new ErroWhatsapp("Falta a chave da Anthropic: crie o segredo ANTHROPIC_API_KEY no Cloudflare (Workers → nuvox-crm → Settings → Variables and Secrets).", 409);
+  }
+  return definirIa(ativo);
+}
+
 export async function definirMenu(corpo: unknown): Promise<{ ativo: boolean }> {
   const ativo = (corpo as { ativo?: unknown })?.ativo;
   if (typeof ativo !== "boolean") throw new ErroWhatsapp("Envie { ativo: true | false }.", 400);
@@ -788,26 +808,27 @@ export async function numeroPublico(): Promise<{ telefone: string | null }> {
   return { telefone };
 }
 
-async function atendimentoAutomatico(m: MensagemMeta, leadId: number | null) {
-  if (!m.from || !leadId) return;
+/** Devolve true quando o menu/atendimento fixo já respondeu (a IA não fala por cima). */
+async function atendimentoAutomatico(m: MensagemMeta, leadId: number | null): Promise<boolean> {
+  if (!m.from || !leadId) return false;
   await avancarSeRespondeu(m.from, leadId);
   if (!(await menuAtivo())) {
     // Menu desligado: ainda assim, quem chega pelo link de um produto já entra no Pipeline com ele.
     const produto = m.type === "text" ? await produtoDoTexto(m.text?.body ?? "") : null;
     const [temNegocio] = produto ? await consultar(`SELECT 1 FROM negocios WHERE lead_id = ? LIMIT 1`, [leadId]) : [1];
     if (produto && !temNegocio) await consultar(`INSERT INTO negocios (lead_id, produto_id, etapa) VALUES (?, ?, 'novo')`, [leadId, produto.id]);
-    return;
+    return false;
   }
   const escolha = m.interactive?.list_reply ?? m.interactive?.button_reply;
 
   if (m.type === "interactive" && escolha?.id) {
     if (escolha.id === ID_OUTRO) {
       await responderAuto(m.from, leadId, "Certo! Alguém da equipe Nuvox já vai falar com você por aqui. 🙂");
-      return;
+      return true;
     }
     const produtoId = Number(/^produto:(\d+)$/.exec(escolha.id)?.[1]);
     const [produto] = produtoId ? await consultar<{ id: number; nome: string }>(`SELECT id, nome FROM produtos WHERE id = ?`, [produtoId]) : [];
-    if (!produto) return;
+    if (!produto) return false;
     const [negocio] = await consultar<{ id: number; etapa: string; produto_id: number }>(
       `SELECT id, etapa, produto_id FROM negocios WHERE lead_id = ? ORDER BY created_at DESC, id DESC LIMIT 1`,
       [leadId],
@@ -819,12 +840,12 @@ async function atendimentoAutomatico(m: MensagemMeta, leadId: number | null) {
     }
     const nome = MENU_PRODUTO[produto.nome]?.titulo ?? produto.nome;
     await responderAuto(m.from, leadId, `Perfeito! Um especialista em ${nome} já vai falar com você por aqui. 🙂`);
-    return;
+    return true;
   }
 
   // Já tem produto (está no Pipeline) ou já recebeu o menu há pouco: deixa a conversa com você.
   const [temNegocio] = await consultar(`SELECT 1 FROM negocios WHERE lead_id = ? LIMIT 1`, [leadId]);
-  if (temNegocio) return;
+  if (temNegocio) return false;
 
   // Veio pelo link/QR com mensagem pronta ("Quero conhecer a Nuvox Academia"): já direciona, sem menu.
   const pelaMensagem = m.type === "text" ? await produtoDoTexto(m.text?.body ?? "") : null;
@@ -832,13 +853,13 @@ async function atendimentoAutomatico(m: MensagemMeta, leadId: number | null) {
     await consultar(`INSERT INTO negocios (lead_id, produto_id, etapa) VALUES (?, ?, 'novo')`, [leadId, pelaMensagem.id]);
     const nome = MENU_PRODUTO[pelaMensagem.nome]?.titulo ?? pelaMensagem.nome;
     await responderAuto(m.from, leadId, `Olá! 👋 Aqui é a Nuvox. Um especialista em ${nome} já vai falar com você por aqui. 🙂`);
-    return;
+    return true;
   }
   const [menuRecente] = await consultar(
     `SELECT 1 FROM mensagens_whatsapp WHERE telefone = ? AND direcao = 'saida' AND tipo = 'menu' AND criado_em > ? LIMIT 1`,
     [m.from, new Date(Date.now() - JANELA_MS).toISOString()],
   );
-  if (menuRecente) return;
+  if (menuRecente) return true;
 
   const produtos = await consultar<{ id: number; nome: string }>(`SELECT id, nome FROM produtos ORDER BY id`);
   const linhas = [
@@ -860,6 +881,7 @@ async function atendimentoAutomatico(m: MensagemMeta, leadId: number | null) {
     },
   });
   await salvarEnviada(wamid, leadId, m.from, "menu", `${texto}\n\n${linhas.map((l) => `• ${l.title}`).join("\n")}`);
+  return true;
 }
 
 /**
@@ -877,6 +899,17 @@ async function avancarSeRespondeu(telefone: string, leadId: number) {
     [telefone, leadId],
   );
   if (chamado) await moverNegocio(negocio.id, "contato");
+}
+
+/** Atendente com IA: responde quem escreveu (se estiver ligado). Falhas só vão para o log. */
+async function atendimentoComIa(m: MensagemMeta, leadId: number | null) {
+  if (!m.from) return;
+  const telefone = m.from;
+  const resultado = await atenderComIa(
+    { telefone, leadId, tipo: m.type ?? "desconhecido", texto: textoDe(m) ?? "" },
+    { texto: async (corpo) => salvarEnviada(await enviarParaMeta(telefone, { type: "text", text: { body: corpo, preview_url: false } }), leadId, telefone, "text", corpo).then(() => {}) },
+  );
+  if (resultado !== "desligada") console.log("[whatsapp] atendente IA:", resultado);
 }
 
 async function responderAuto(telefone: string, leadId: number, texto: string) {
@@ -947,6 +980,7 @@ export async function enviarTexto(telefone: string, corpo: unknown): Promise<Men
   const janela = await janelaDe(telefone);
   if (!janela.aberta) throw new ErroWhatsapp(MSG_JANELA, 409);
   const wamid = await enviarParaMeta(telefone, { type: "text", text: { body: texto, preview_url: false } });
+  await pausarIa(telefone, 12, "a equipe respondeu").catch(() => {});
   return salvarEnviada(wamid, janela.leadId, telefone, "text", texto);
 }
 
@@ -998,6 +1032,7 @@ export async function enviarMidia(telefone: string, req: Request): Promise<Mensa
   if (legenda && tipo !== "audio") midia.caption = legenda;
   if (tipo === "document") midia.filename = nome;
   const wamid = await enviarParaMeta(telefone, { type: tipo, [tipo]: midia });
+  await pausarIa(telefone, 12, "a equipe respondeu").catch(() => {});
   return salvarEnviada(wamid, janela.leadId, telefone, tipo, tipo === "document" ? (legenda ?? nome) : legenda, dados.id);
 }
 
