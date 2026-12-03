@@ -1132,3 +1132,61 @@ export async function detalheCampanha(id: number) {
     })),
   };
 }
+
+/* ── E-mail avulso com PDF anexo (propostas) ───────────────────── */
+
+function base64Bytes(bytes: Uint8Array) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/** Envia um e-mail de relacionamento (não é campanha: sem descadastro) com um PDF anexo. Devolve o id da mensagem. */
+export async function enviarComPdf(o: { para: string; assunto: string; texto: string; arquivoNome: string; pdf: Uint8Array }): Promise<string> {
+  if (!EMAIL_VALIDO.test(o.para)) throw new ErroEmail("E-mail do destinatário inválido.", 422);
+  const rem = await remetenteObrigatorio();
+  const M = `mix_${crypto.randomUUID()}`;
+  const A = `alt_${crypto.randomUUID()}`;
+  const nome = o.arquivoNome.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w.\- ]+/g, "_").slice(0, 80) || "proposta.pdf";
+  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#ffffff;color:#111111;font:16px/1.55 Arial,Helvetica,sans-serif">${o.texto
+    .split(/\n{2,}/)
+    .map((p) => `<p style="margin:0 0 14px">${p.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>")}</p>`)
+    .join("")}</body></html>`;
+  const bruto = [
+    `From: ${/^[\x20-\x7e]*$/.test(rem.nome) ? `"${rem.nome.replace(/["\\]/g, "")}"` : cabecalhoUtf8(rem.nome)} <${rem.email}>`,
+    `To: <${o.para}>`,
+    `Reply-To: <${rem.email}>`,
+    `Subject: ${cabecalhoUtf8(o.assunto)}`,
+    "MIME-Version: 1.0",
+    `Content-Type: multipart/mixed; boundary="${M}"`,
+    "",
+    `--${M}`,
+    `Content-Type: multipart/alternative; boundary="${A}"`,
+    "",
+    `--${A}`,
+    "Content-Type: text/plain; charset=UTF-8",
+    "Content-Transfer-Encoding: base64",
+    "",
+    linhas76(base64Utf8(o.texto)),
+    `--${A}`,
+    "Content-Type: text/html; charset=UTF-8",
+    "Content-Transfer-Encoding: base64",
+    "",
+    linhas76(base64Utf8(html)),
+    `--${A}--`,
+    `--${M}`,
+    `Content-Type: application/pdf; name="${nome}"`,
+    "Content-Transfer-Encoding: base64",
+    `Content-Disposition: attachment; filename="${nome}"`,
+    "",
+    linhas76(base64Bytes(o.pdf)),
+    `--${M}--`,
+    "",
+  ].join("\r\n");
+  const r = await ses<{ MessageId?: string }>("POST", "outbound-emails", {
+    FromEmailAddress: `"${rem.nome}" <${rem.email}>`,
+    Destination: { ToAddresses: [o.para] },
+    Content: { Raw: { Data: base64Utf8(bruto) } },
+  });
+  return r.MessageId ?? "";
+}

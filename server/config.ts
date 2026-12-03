@@ -26,3 +26,14 @@ export function variavel(nome: string): string | undefined {
 export function bindingD1(): D1Like | undefined {
   return ambiente.DB as D1Like | undefined;
 }
+
+/** Subconjunto da API de bucket do R2 que usamos (binding PROPOSTAS). */
+export interface R2Like {
+  put(chave: string, valor: ArrayBuffer, opcoes?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
+  get(chave: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>;
+  delete(chave: string): Promise<void>;
+}
+
+export function bindingR2(): R2Like | undefined {
+  return ambiente.PROPOSTAS as R2Like | undefined;
+}

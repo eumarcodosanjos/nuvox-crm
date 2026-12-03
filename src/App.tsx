@@ -12,8 +12,9 @@ const Conversas = lazy(() => import("@/pages/Conversas"));
 const Campanhas = lazy(() => import("@/pages/Campanhas"));
 const Tarefas = lazy(() => import("@/pages/Tarefas"));
 const Contratos = lazy(() => import("@/pages/Contratos"));
+const Propostas = lazy(() => import("@/pages/Propostas"));
 
-const EM_BREVE = ["propostas", "clientes", "relatorios"];
+const EM_BREVE = ["clientes", "relatorios"];
 
 export default function App() {
   return (
@@ -59,6 +60,7 @@ export default function App() {
               }
             />
           ))}
+          <Route path="/propostas" element={<Suspense fallback={null}><Propostas /></Suspense>} />
           {["/contratos", "/contratos/:id"].map((rota) => (
             <Route
               key={rota}

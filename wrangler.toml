@@ -46,3 +46,8 @@ migrations_dir = "drizzle"
 
 [previews.placement]
 mode = "smart"
+
+# Apresentações das propostas (PDF) ficam no R2.
+[[r2_buckets]]
+binding = "PROPOSTAS"
+bucket_name = "nuvox-crm-propostas"

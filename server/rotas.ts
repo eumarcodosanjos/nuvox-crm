@@ -25,6 +25,7 @@
  *   GET    /api/pipeline               negócios abertos + fechados no mês
  *   PATCH  /api/negocios/:id           { etapa }
  *   GET    /api/cnpj/:14digitos         dados da empresa na Receita (razão social, endereço, sócios)
+ *   GET/POST /api/propostas, DELETE /api/propostas/:id, PUT/GET /api/propostas/:id/arquivo (PDF no R2), POST .../enviar e .../status
  *   POST /api/contratos/assistente   chat que monta o rascunho do contrato (Claude Haiku; segredo ANTHROPIC_API_KEY)
  *   GET/POST /api/contratos, GET/PUT/DELETE /api/contratos/:id, POST /api/contratos/:id/status,
  *   GET/PUT/DELETE /api/contratos/:id/arquivo   contratos por produto; PDF assinado (gov.br) em base64
@@ -73,6 +74,7 @@ import * as email from "./email.js";
 import * as publico from "./publico.js";
 import * as central from "./central.js";
 import * as contratos from "./contratos.js";
+import * as propostas from "./propostas.js";
 import { conversar as conversarContrato } from "./assistente.js";
 import { consultarCnpj } from "./cnpj.js";
 
@@ -314,6 +316,19 @@ export async function tratar(req: Request): Promise<Response> {
     const cnpj = /^cnpj\/(\d{14})$/.exec(rota);
     if (cnpj && req.method === "GET") return json(await consultarCnpj(cnpj[1]!));
     // Contratos (PDF gerado no navegador; o PDF assinado no gov.br volta por aqui).
+    if (rota === "propostas" && req.method === "GET") return json(await propostas.listar());
+    if (rota === "propostas" && req.method === "POST") return json(await propostas.criar(await req.json().catch(() => null)), 201);
+    const proposta = /^propostas\/(\d+)(?:\/(arquivo|enviar|status))?$/.exec(rota);
+    if (proposta) {
+      const id = Number(proposta[1]);
+      if (!proposta[2]) {
+        if (req.method === "DELETE") return json(await propostas.excluir(id));
+      } else if (proposta[2] === "arquivo") {
+        if (req.method === "GET") return await propostas.baixarArquivo(id);
+        if (req.method === "PUT") return json(await propostas.anexarArquivo(id, req));
+      } else if (proposta[2] === "enviar" && req.method === "POST") return json(await propostas.enviar(id, await req.json().catch(() => null)));
+      else if (proposta[2] === "status" && req.method === "POST") return json(await propostas.mudarStatus(id, await req.json().catch(() => null)));
+    }
     if (rota === "contratos/assistente" && req.method === "POST") return json(await conversarContrato(await req.json().catch(() => null)));
     if (rota === "contratos" && req.method === "GET") return json(await contratos.listarContratos());
     if (rota === "contratos" && req.method === "POST") return json(await contratos.criarContrato(await req.json().catch(() => null)), 201);

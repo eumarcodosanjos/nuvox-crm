@@ -144,6 +144,14 @@ export const propostas = sqliteTable(
       { mode: "stored" },
     ),
     status: text("status", { enum: STATUS_PROPOSTA }).notNull().default("aberta"),
+    /** Apresentação em PDF (guardada no R2, binding PROPOSTAS) e o último envio por e-mail. */
+    titulo: text("titulo"),
+    arquivo_chave: text("arquivo_chave"),
+    arquivo_nome: text("arquivo_nome"),
+    arquivo_tamanho: integer("arquivo_tamanho"),
+    email_para: text("email_para"),
+    email_enviado_em: text("email_enviado_em"),
+    created_at: text("created_at"),
   },
   (t) => [
     check("propostas_status_check", sql`${t.status} IN (${lista(STATUS_PROPOSTA)})`),
