@@ -49,7 +49,7 @@ export function limparDados(chave: ChaveModelo, bruto: unknown): DadosContrato {
   const b = (bruto && typeof bruto === "object" ? bruto : {}) as Record<string, unknown>;
   const itens = limparItens(b.itens);
   const soma = (campo: "principalValor" | "mensalidadeValor") => (itens ?? []).reduce((t, i) => t + i[campo], 0);
-  return {
+  const dados: DadosContrato = {
     itens,
     contratanteNome: texto(b.contratanteNome, 200, p.contratanteNome),
     contratanteTipo: texto(b.contratanteTipo, 80, p.contratanteTipo),
@@ -61,6 +61,9 @@ export function limparDados(chave: ChaveModelo, bruto: unknown): DadosContrato {
     principalValor: itens ? soma("principalValor") : inteiro(b.principalValor, 0, 100_000_000, p.principalValor),
     principalParcelas: inteiro(b.principalParcelas, 1, 60, p.principalParcelas),
     principalPrimeiroVencimento: data(b.principalPrimeiroVencimento, p.principalPrimeiroVencimento),
+    entradaValor: inteiro(b.entradaValor, 0, 100_000_000, 0),
+    entradaData: data(b.entradaData, p.entradaData),
+    entradaPaga: typeof b.entradaPaga === "boolean" ? b.entradaPaga : p.entradaPaga,
     mensalidadeValor: itens ? soma("mensalidadeValor") : inteiro(b.mensalidadeValor, 0, 100_000_000, p.mensalidadeValor),
     mensalidadeInicio: data(b.mensalidadeInicio, p.mensalidadeInicio),
     mensalidadeDia: inteiro(b.mensalidadeDia, 1, 28, p.mensalidadeDia),
@@ -84,6 +87,9 @@ export function limparDados(chave: ChaveModelo, bruto: unknown): DadosContrato {
     foro: texto(b.foro, 200, p.foro),
     testemunhas: typeof b.testemunhas === "boolean" ? b.testemunhas : p.testemunhas,
   };
+  // A entrada nunca passa do total.
+  dados.entradaValor = Math.min(dados.entradaValor, dados.principalValor);
+  return dados;
 }
 
 /** Modelo de cada produto (pelo nome, para não depender dos ids). */
@@ -106,6 +112,11 @@ async function mapaProdutos() {
     porId: new Map(info.map((p) => [p.id, p])),
     idDaChave: (c: ChaveModelo) => info.find((p) => p.chave === c)?.id ?? null,
   };
+}
+/** Ids dos produtos do CRM para cada modelo de contrato (null quando o produto não existe). */
+export async function idsDosModelos(chaves: ChaveModelo[]): Promise<(number | null)[]> {
+  const mapa = await mapaProdutos();
+  return chaves.map((c) => mapa.idDaChave(c));
 }
 type MapaProdutos = Awaited<ReturnType<typeof mapaProdutos>>;
 

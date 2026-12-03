@@ -225,7 +225,15 @@ export function FormContrato({
         )}
         {tot.principal > 0 && (
           <div className="grid gap-3 sm:grid-cols-2">
-            {numero("principalParcelas", "Nº de parcelas", 1, 60)}
+            <CampoMoeda rotulo="Entrada" dica="Parte do valor paga de entrada. 0 = sem entrada." centavos={d.entradaValor ?? 0} aoMudar={(c) => aoMudar({ entradaValor: Math.min(c, tot.principal) })} desabilitado={desabilitado} />
+            {(d.entradaValor ?? 0) > 0 && dataCampo("entradaData", "Data da entrada")}
+            {(d.entradaValor ?? 0) > 0 && (
+              <label className="flex min-h-11 items-center gap-2 text-sm text-tatame">
+                <input type="checkbox" disabled={desabilitado} checked={!!d.entradaPaga} onChange={(e) => aoMudar({ entradaPaga: e.target.checked })} />
+                Entrada já paga
+              </label>
+            )}
+            {numero("principalParcelas", "Nº de parcelas do saldo", 1, 60)}
             {dataCampo("principalPrimeiroVencimento", "Vencimento da 1ª parcela")}
           </div>
         )}

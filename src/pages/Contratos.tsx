@@ -1,11 +1,12 @@
 import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Check, Copy, Download, ExternalLink, FileSignature, Plus, Search, Send, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, Check, Copy, Download, ExternalLink, FileSignature, MessageSquare, Plus, Search, Send, Trash2, Upload } from "lucide-react";
 import { CabecalhoPagina } from "@/components/app/CabecalhoPagina";
 import { Erro, SkeletonLinhas, Vazio } from "@/components/dashboard/Estados";
 import { Icone } from "@/components/marca/Icone";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { botaoBorda, botaoLimao, campo } from "@/components/contratos/campos";
+import { ChatContrato } from "@/components/contratos/ChatContrato";
 import { FormContrato } from "@/components/contratos/FormContrato";
 import { PreviaContrato } from "@/components/contratos/PreviaContrato";
 import {
@@ -66,6 +67,7 @@ export default function Contratos() {
 function Lista() {
   const { data, isPending, isError, error, refetch } = useContratos();
   const [novo, setNovo] = useState(false);
+  const [chat, setChat] = useState(false);
   const [status, setStatus] = useState<StatusContrato | "todos">("todos");
   const [produto, setProduto] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
@@ -81,12 +83,16 @@ function Lista() {
   return (
     <>
       <CabecalhoPagina sobretitulo={<span className="rotulo">Comercial</span>} titulo="Contratos" />
-      <div className="flex items-center gap-2">
-        <button type="button" className={cn(botaoLimao, "shrink-0")} onClick={() => setNovo(true)}>
-          <Icone icone={Plus} className="size-4" strokeWidth={3} />
-          Novo contrato
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={cn(botaoLimao, "shrink-0")} onClick={() => setChat(true)}>
+          <Icone icone={MessageSquare} className="size-4" strokeWidth={3} />
+          Por chat
         </button>
-        <label className="relative min-w-0 flex-1">
+        <button type="button" className={cn(botaoBorda, "shrink-0")} onClick={() => setNovo(true)}>
+          <Icone icone={Plus} className="size-4" strokeWidth={3} />
+          Formulário
+        </button>
+        <label className="relative min-w-0 basis-full sm:basis-0 sm:flex-1">
           <span className="sr-only">Buscar contrato</span>
           <Icone icone={Search} className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-apoio" />
           <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cliente" className={cn(campo, "pl-9")} />
@@ -112,7 +118,7 @@ function Lista() {
       ) : isError ? (
         <Erro mensagem={error.message} aoTentar={() => refetch()} />
       ) : !data.length ? (
-        <Vazio>Nenhum contrato ainda. Toque em "Novo contrato", escolha o cliente e o produto: o CRM monta o contrato, gera o PDF e acompanha a assinatura pelo gov.br.</Vazio>
+        <Vazio>Nenhum contrato ainda. Toque em "Por chat" e escreva o que combinou com o cliente: o CRM monta o rascunho, gera o PDF e acompanha a assinatura pelo gov.br.</Vazio>
       ) : !filtrados.length ? (
         <Vazio>Nenhum contrato com esse filtro.</Vazio>
       ) : (
@@ -125,6 +131,7 @@ function Lista() {
         </ul>
       )}
       {novo && <NovoContrato aoFechar={() => setNovo(false)} />}
+      {chat && <ChatContrato aoFechar={() => setChat(false)} />}
     </>
   );
 }

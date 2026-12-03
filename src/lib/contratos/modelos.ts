@@ -49,6 +49,10 @@ export interface DadosContrato {
   principalValor: number;
   principalParcelas: number;
   principalPrimeiroVencimento: string; // AAAA-MM-DD
+  /** Parte do principal paga (ou a pagar) como entrada, em centavos; o saldo vai nas parcelas. 0 = sem entrada. */
+  entradaValor: number;
+  entradaData: string; // AAAA-MM-DD
+  entradaPaga: boolean;
   mensalidadeValor: number;
   mensalidadeInicio: string; // AAAA-MM-DD
   mensalidadeDia: number;
@@ -167,18 +171,36 @@ export function parcelasPrincipal(total: number, n: number): number[] {
   return lista;
 }
 
+/** Entrada válida (nunca maior que o total). */
+export const entradaDe = (d: DadosContrato) => Math.min(Math.max(d.entradaValor ?? 0, 0), d.principalValor);
+
+function textoEntrada(d: DadosContrato): string {
+  const e = entradaDe(d);
+  if (e <= 0) return "";
+  return `${moedaComExtenso(e)} ${d.entradaPaga ? `já pagos a título de entrada, com quitação em ${fmtData(d.entradaData)}` : `a título de entrada, com vencimento em ${fmtData(d.entradaData)}`}`;
+}
+
+/** Número de parcelas (feminino): 2 (duas), 21 (vinte e uma). */
+const nParcelas = (n: number) => numeroComExtenso(n).replace(/\bdois\b/g, "duas").replace(/\bum\b/g, "uma");
+
 function textoParcelas(d: DadosContrato, lista: number[]): string {
+  const entrada = textoEntrada(d);
+  if (entrada) {
+    if (!lista.length) return `sendo ${entrada}, sem saldo a pagar`;
+    return `sendo ${entrada}, e o saldo de ${moedaComExtenso(d.principalValor - entradaDe(d))} ${textoParcelas({ ...d, entradaValor: 0 }, lista)}`;
+  }
   if (lista.length === 1) return `em parcela única, com vencimento em ${fmtData(d.principalPrimeiroVencimento)}`;
   const iguais = lista.every((v) => v === lista[0]);
   return iguais
-    ? `dividido em ${numeroComExtenso(lista.length)} parcelas de ${moedaComExtenso(lista[0]!)}`
-    : `dividido em ${numeroComExtenso(lista.length)} parcelas, sendo ${numeroComExtenso(lista.length - 1)} de ${moedaComExtenso(lista[0]!)} e a última de ${moedaComExtenso(lista[lista.length - 1]!)}`;
+    ? `dividido em ${nParcelas(lista.length)} parcelas de ${moedaComExtenso(lista[0]!)}`
+    : `dividido em ${nParcelas(lista.length)} parcelas, sendo ${nParcelas(lista.length - 1)} de ${moedaComExtenso(lista[0]!)} e a última de ${moedaComExtenso(lista[lista.length - 1]!)}`;
 }
 
 function cronograma(d: DadosContrato, rotuloPrincipal: string, rotuloMensal: string): { cabecalho: string[]; linhas: string[][] } {
-  const lista = parcelasPrincipal(d.principalValor, d.principalParcelas);
+  const lista = parcelasPrincipal(d.principalValor - entradaDe(d), d.principalParcelas);
   const linhas: string[][] = [];
   const temMensal = d.mensalidadeValor > 0;
+  if (entradaDe(d) > 0) linhas.push([fmtData(d.entradaData), moedaBR(entradaDe(d)), "—", d.entradaPaga ? "Entrada paga" : "Entrada"]);
   lista.forEach((v, i) => {
     const data = addMeses(d.principalPrimeiroVencimento, i);
     const mensal = temMensal && data >= d.mensalidadeInicio;
@@ -254,6 +276,9 @@ export function dadosPadrao(chave: ChaveModelo, hoje = new Date().toISOString().
     principalValor: 0,
     principalParcelas: 1,
     principalPrimeiroVencimento: hoje,
+    entradaValor: 0,
+    entradaData: hoje,
+    entradaPaga: false,
     mensalidadeValor: 0,
     mensalidadeInicio: primeiroDe,
     mensalidadeDia: Number(primeiroDe.slice(8, 10)),
@@ -305,8 +330,8 @@ export function gerarContrato(chave: ChaveModelo, dados: DadosContrato): Documen
   if (d.clausulasExtras.trim()) ids.splice(ids.indexOf("foro"), 0, "extras");
   const num = (id: IdClausula) => ids.indexOf(id) + 1;
   const produto = listaE(chaves.map((k) => MODELOS[k].produto));
-  const lista = parcelasPrincipal(d.principalValor, d.principalParcelas);
-  const temPrincipal = lista.length > 0;
+  const lista = parcelasPrincipal(d.principalValor - entradaDe(d), d.principalParcelas);
+  const temPrincipal = d.principalValor > 0;
   const temMensal = d.mensalidadeValor > 0;
   const fimMinimo = d.periodoMinimoMeses > 0 ? diaAnterior(addMeses(d.mensalidadeInicio, d.periodoMinimoMeses)) : "";
   /** Numera os itens de uma cláusula: "N.1 texto", "N.2 texto"... */
@@ -389,7 +414,7 @@ export function gerarContrato(chave: ChaveModelo, dados: DadosContrato): Documen
       }
       if (temPrincipal) {
         p(`${multi ? "Valor total" : dev ? "Desenvolvimento" : "Valor"}. Pelo ${descricao}, a CONTRATANTE pagará o valor total de ${moedaComExtenso(d.principalValor)}, ${textoParcelas(d, lista)}.`);
-        if (lista.length > 1 || temMensal) {
+        if (lista.length > 1 || temMensal || entradaDe(d) > 0) {
           const t = cronograma(d, rotulo, dev ? "Manutenção" : "Mensalidade");
           blocos.push({ tipo: "tabela", cabecalho: t.cabecalho, linhas: t.linhas });
         }
