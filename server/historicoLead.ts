@@ -17,11 +17,17 @@ const eventos = `WITH alvo(leadId) AS (VALUES (?)), eventos AS (
          produto_id, NULL, NULL
     FROM contatos_lead WHERE lead_id = (SELECT leadId FROM alvo)
   UNION ALL
-  SELECT 'venda:' || n.id, 'fechamento', 'saida', n.fechado_em, NULL, NULL, 'fechado',
+  SELECT 'tarefa:' || t.id, 'tarefa', 'saida', t.concluida_em, t.titulo, NULL,
+         'concluida', n.produto_id, NULL, NULL
+    FROM tarefas t LEFT JOIN negocios n ON n.id = t.negocio_id
+   WHERE COALESCE(n.lead_id, t.lead_id) = (SELECT leadId FROM alvo)
+     AND t.concluida = 1 AND t.concluida_em IS NOT NULL
+  UNION ALL
+  SELECT 'venda:'  || n.id, 'fechamento', 'saida', n.fechado_em, NULL, NULL, 'fechado',
          n.produto_id, NULL, NULL
     FROM negocios n WHERE n.lead_id = (SELECT leadId FROM alvo) AND n.etapa = 'fechado' AND n.fechado_em IS NOT NULL
 )`;
-const conta = "canal <> 'fechamento' AND direcao = 'saida' AND status NOT IN ('falhou', 'pendente')";
+const conta = "canal NOT IN ('fechamento', 'tarefa') AND direcao = 'saida' AND status NOT IN ('falhou', 'pendente')";
 
 export async function historicoLead(id: number, pagina: number, produtoId: number | null): Promise<HistoricoLead | null> {
   const [lead] = await consultar<{ criadoEm: string }>("SELECT created_at AS criadoEm FROM leads WHERE id = ?", [id]);

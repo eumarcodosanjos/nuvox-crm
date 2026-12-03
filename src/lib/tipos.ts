@@ -332,7 +332,7 @@ export interface HistoricoLead {
   produtos: { id: number; nome: string }[];
   itens: {
     id: string;
-    canal: CanalContato | "fechamento";
+    canal: CanalContato | "fechamento" | "tarefa";
     direcao: "entrada" | "saida";
     data: string;
     nota: string | null;

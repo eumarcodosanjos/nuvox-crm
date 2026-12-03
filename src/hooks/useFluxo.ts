@@ -4,7 +4,7 @@ import type { Campanha, CampanhaDetalhe, Etapa, FonteVariavel, RespostaRapida, T
 
 /** Tudo que mostra lead/negócio precisa recarregar quando o lead é direcionado. */
 function recarregarTudo(qc: ReturnType<typeof useQueryClient>) {
-  for (const chave of [["leads"], ["pipeline"], ["dashboard"], ["whatsapp"], ["campanhas"]]) qc.invalidateQueries({ queryKey: chave });
+  for (const chave of [["leads"], ["pipeline"], ["dashboard"], ["whatsapp"], ["campanhas"], ["tarefas"], ["historico-lead"]]) qc.invalidateQueries({ queryKey: chave });
 }
 
 export function useDirecionar(leadId: number | null) {

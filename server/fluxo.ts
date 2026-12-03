@@ -81,7 +81,7 @@ const CANAIS = ["whatsapp", "email", "video", "ligacao", "financeiro"] as const;
 
 /** POST /api/tarefas { leadId, titulo, dataHora (ISO), canal? } — cria a tarefa no negócio atual do lead. */
 export async function criarTarefa(corpo: unknown) {
-  const c = (corpo ?? {}) as { leadId?: unknown; titulo?: unknown; dataHora?: unknown; canal?: unknown };
+  const c = (corpo ?? {}) as { leadId?: unknown; titulo?: unknown; dataHora?: unknown; canal?: unknown; negocioId?: unknown };
   const leadId = inteiroPositivo(c.leadId);
   const titulo = typeof c.titulo === "string" ? c.titulo.trim().slice(0, 140) : "";
   const quando = typeof c.dataHora === "string" ? Date.parse(c.dataHora) : NaN;
@@ -92,13 +92,28 @@ export async function criarTarefa(corpo: unknown) {
   if (!Number.isFinite(quando)) erros.dataHora = "Escolha data e hora.";
   if (Object.keys(erros).length) throw new ErroValidacao(erros);
 
-  const negocio = await negocioAtual(leadId!);
+  const negocioId = c.negocioId == null ? null : inteiroPositivo(c.negocioId);
+  if (c.negocioId != null && !negocioId) throw new ErroFluxo("Produto inválido.", 422);
+  const negocio = negocioId
+    ? (await consultar<{ id: number }>("SELECT id FROM negocios WHERE id = ? AND lead_id = ?", [negocioId, leadId!]))[0]
+    : await negocioAtual(leadId!);
   if (!negocio) throw new ErroFluxo("Escolha o produto do lead antes de agendar (a tarefa fica no negócio).", 409);
   const [t] = await consultar<{ id: number }>(
     `INSERT INTO tarefas (negocio_id, titulo, canal, data_hora) VALUES (?, ?, ?, ?) RETURNING id`,
     [negocio.id, titulo, canal, new Date(quando).toISOString()],
   );
   return { id: t!.id };
+}
+
+export async function listarTarefas() {
+  return consultar(`SELECT t.id, t.titulo, t.canal, t.data_hora AS dataHora, t.concluida,
+    t.concluida_em AS concluidaEm, t.descricao, l.id AS leadId, l.nome AS leadNome,
+    l.telefone, p.nome AS produto, p.id AS produtoId
+    FROM tarefas t LEFT JOIN negocios n ON n.id = t.negocio_id
+    LEFT JOIN leads l ON l.id = COALESCE(n.lead_id, t.lead_id)
+    LEFT JOIN produtos p ON p.id = n.produto_id
+    ORDER BY t.concluida, CASE WHEN t.concluida = 0 THEN t.data_hora END ASC,
+    CASE WHEN t.concluida = 1 THEN COALESCE(t.concluida_em, t.data_hora) END DESC, t.id DESC`);
 }
 
 /** Próximas tarefas abertas do lead (para mostrar na conversa). */
