@@ -12,10 +12,45 @@ import { Button } from "@/components/ui/button";
 import { useLeads } from "@/hooks/useLeads";
 import { useProdutoSelecionado } from "@/hooks/useProdutos";
 import { moeda, normalizar, plural } from "@/lib/formato";
+import { cn } from "@/lib/utils";
 import { negocioDoLead } from "@/lib/negocio";
 import type { LeadLista } from "@/lib/tipos";
 
 const curto = (nome: string) => nome.replace(/^Nuvox\s+/i, "");
+
+/** Lote = leads que entraram juntos (importação): sem intervalo maior que 30 min entre um e outro. */
+interface Lote {
+  inicio: number;
+  fim: number;
+  total: number;
+}
+const MIN_LOTE = 3;
+const INTERVALO_LOTE = 30 * 60_000;
+function acharLotes(leads: LeadLista[]): Lote[] {
+  const tempos = leads.map((l) => Date.parse(l.criadoEm)).filter((t) => Number.isFinite(t)).sort((a, b) => b - a);
+  const lotes: Lote[] = [];
+  for (const t of tempos) {
+    const atual = lotes[lotes.length - 1];
+    if (atual && atual.inicio - t <= INTERVALO_LOTE) {
+      atual.inicio = t;
+      atual.total++;
+    } else lotes.push({ inicio: t, fim: t, total: 1 });
+  }
+  return lotes.filter((l) => l.total >= MIN_LOTE).slice(0, 6);
+}
+const hora = (t: number) => new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+function rotuloLote(l: Lote): string {
+  const d = new Date(l.fim);
+  const hoje = new Date();
+  const ontem = new Date(Date.now() - 86_400_000);
+  const mesmo = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+  const dia = mesmo(d, hoje) ? "Hoje" : mesmo(d, ontem) ? "Ontem" : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  return `${dia} ${hora(l.fim)} · ${l.total}`;
+}
+const entrou = (iso: string) => {
+  const t = Date.parse(iso);
+  return Number.isFinite(t) ? `${new Date(t).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${hora(t)}` : "";
+};
 const local = (l: LeadLista) => (l.municipio ? `${l.municipio}${l.uf ? `/${l.uf}` : ""}` : l.uf ?? "");
 
 export default function Leads() {
@@ -25,6 +60,9 @@ export default function Leads() {
   const [busca, setBusca] = useState("");
   const [criado, setCriado] = useState<{ nome: string; editado: boolean; excluido?: boolean } | null>(null);
   const [duplicados, setDuplicados] = useState(false);
+  const [loteFim, setLoteFim] = useState<number | null>(null);
+  const lotes = useMemo(() => acharLotes(leads ?? []), [leads]);
+  const loteAtivo = lotes.find((l) => l.fim === loteFim) ?? null;
 
   // ?novo=1 (botões "+ Novo lead" do Dashboard e do Pipeline) abre o formulário.
   const formularioAberto = params.get("novo") === "1";
@@ -65,12 +103,16 @@ export default function Leads() {
     return (leads ?? []).flatMap((l) => {
       const negocio = negocioDoLead(l, produto);
       if (produto != null && !negocio) return [];
+      if (loteAtivo) {
+        const t = Date.parse(l.criadoEm);
+        if (!(t >= loteAtivo.inicio && t <= loteAtivo.fim)) return [];
+      }
       const corresponde = !termo ||
         normalizar(`${l.nome} ${l.organizacao ?? ""} ${l.email ?? ""} ${l.municipio ?? ""}`).includes(termo) ||
         (telefone.length >= 4 && l.telefone?.replace(/\D/g, "").includes(telefone));
       return corresponde ? [{ ...l, negocio }] : [];
     });
-  }, [leads, busca, produto]);
+  }, [leads, busca, produto, loteAtivo]);
 
   return (
     <div className="flex flex-col gap-3 sm:gap-6">
@@ -99,6 +141,31 @@ export default function Leads() {
       </CabecalhoPagina>
 
       <FiltroProduto className="sm:-mt-2" />
+
+      {lotes.length > 0 && (
+        <div className="-mx-4 overflow-x-auto px-4 sm:-mt-2 sm:mx-0 sm:px-0">
+          <div role="group" aria-label="Filtrar por chegada" className="flex w-max items-center gap-2">
+            <span className="rotulo shrink-0">Chegada</span>
+            {[null, ...lotes].map((l) => {
+              const ativo = (l?.fim ?? null) === loteAtivo?.fim && (l == null) === (loteAtivo == null);
+              return (
+                <button
+                  key={l?.fim ?? "todos"}
+                  type="button"
+                  aria-pressed={ativo}
+                  onClick={() => setLoteFim(l?.fim ?? null)}
+                  className={cn(
+                    "num flex min-h-11 items-center border px-4 text-[11px] font-semibold uppercase tracking-rotulo transition-colors",
+                    ativo ? "border-limao bg-limao text-podio" : "border-borda text-apoio hover:text-tatame",
+                  )}
+                >
+                  {l ? rotuloLote(l) : "Qualquer hora"}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {criado && (
         <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-l-2 border-limao bg-superficie px-4 py-3 text-sm text-tatame">
@@ -132,7 +199,7 @@ export default function Leads() {
         <>
           <p className="-mb-3 text-xs text-apoio" aria-live="polite">
             {plural(filtrados.length, "lead", "leads")}
-            {busca || produto ? " encontrados" : ""}
+            {busca || produto || loteAtivo ? " encontrados" : ""}
           </p>
           {filtrados.length === 0 ? (
             <Vazio>Nenhum lead com esse filtro.</Vazio>
@@ -143,7 +210,7 @@ export default function Leads() {
                 <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-borda">
-                      {["Lead", "Produto", "Etapa", "Valor", "Local", "Contato"].map((c) => (
+                      {["Lead", "Produto", "Etapa", "Valor", "Local", "Contato", "Entrou"].map((c) => (
                         <th key={c} scope="col" className="rotulo px-4 py-3 font-semibold">
                           {c}
                         </th>
@@ -189,6 +256,7 @@ export default function Leads() {
                           {l.email && <p className="max-w-[220px] truncate">{l.email}</p>}
                           {!l.telefone && !l.email && "—"}
                         </td>
+                        <td className="num whitespace-nowrap px-4 py-3 text-xs text-apoio">{entrou(l.criadoEm) || "—"}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -220,6 +288,7 @@ export default function Leads() {
                             l.negocio && l.negocio.valor > 0 ? moeda(l.negocio.valor) : null,
                             local(l) || null,
                             l.telefone,
+                            entrou(l.criadoEm) ? `entrou ${entrou(l.criadoEm)}` : null,
                           ].filter(Boolean);
                           return extra.length ? (
                             <span className="num mt-1 block truncate text-xs text-apoio">{extra.join(" · ")}</span>
