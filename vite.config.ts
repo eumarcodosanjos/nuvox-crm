@@ -61,7 +61,7 @@ function apiLocal(): Plugin {
 /** App instalável (PWA): manifesto, ícones e service worker. */
 function appInstalavel() {
   return VitePWA({
-    registerType: "autoUpdate",
+    registerType: "prompt", // quem decide a hora de trocar é o AvisosApp (sem pedir nada ao usuário)
     injectRegister: false, // registro em AvisosApp
     includeAssets: ["favicon.ico", "simbolo.svg", "icones/apple-touch-icon.png", "icones/favicon-32.png"],
     manifest: {

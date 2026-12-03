@@ -4,19 +4,47 @@ import { WifiOff } from "lucide-react";
 import { Icone } from "@/components/marca/Icone";
 import { EVENTO_CONEXAO } from "@/lib/api";
 
-const UMA_HORA = 60 * 60 * 1000;
+const A_CADA = 2 * 60 * 1000;
+
+/** Digitando agora? Então a troca de versão espera, para ninguém perder o que escreveu. */
+function digitando() {
+  const a = document.activeElement;
+  return a instanceof HTMLElement && (a.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName));
+}
 
 /**
  * Avisos do app instalado:
  * - "Sem internet": a tela continua aberta, mas os dados só aparecem com conexão.
  */
 export function AvisosApp() {
-  useRegisterSW({
+  const {
+    needRefresh: [versaoNova],
+    updateServiceWorker,
+  } = useRegisterSW({
     onRegisteredSW(_url, registro) {
-      // App que fica aberto o dia todo também descobre versões novas.
-      if (registro) setInterval(() => registro.update().catch(() => {}), UMA_HORA);
+      if (!registro) return;
+      // Procura versão nova ao voltar para o app, ao reconectar e a cada 2 minutos.
+      const procurar = () => registro.update().catch(() => {});
+      setInterval(procurar, A_CADA);
+      window.addEventListener("focus", procurar);
+      window.addEventListener("online", procurar);
+      document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && procurar());
     },
   });
+
+  // Versão nova baixada: troca sozinha (recarrega). Se a pessoa está digitando, espera ela terminar.
+  useEffect(() => {
+    if (!versaoNova) return;
+    const trocar = () => void updateServiceWorker(true);
+    if (document.hidden || !digitando()) return trocar();
+    const tentar = () => setTimeout(() => (document.hidden || !digitando()) && trocar(), 400);
+    document.addEventListener("focusout", tentar);
+    document.addEventListener("visibilitychange", tentar);
+    return () => {
+      document.removeEventListener("focusout", tentar);
+      document.removeEventListener("visibilitychange", tentar);
+    };
+  }, [versaoNova, updateServiceWorker]);
   const online = useOnline();
 
   return (
@@ -27,7 +55,6 @@ export function AvisosApp() {
           Sem internet. Os dados voltam a aparecer quando a conexão voltar.
         </div>
       )}
-
     </div>
   );
 }
