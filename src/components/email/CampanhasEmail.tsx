@@ -983,7 +983,7 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
   });
   const podeEnviar = pronta && Number.isInteger(qtd) && qtd > 0 && qtd <= maximo;
   const ocupado = enviar.isPending || teste.isPending;
-  const produtoNome = produtos?.find((p) => String(p.id) === produto)?.nome;
+  const produtoNome = produto ? produtos?.filter((p) => produto.split(",").includes(String(p.id))).map((p) => p.nome).join(" + ") : undefined;
 
   function usarTextoPronto(id: string) {
     const pronto = TEXTOS_PRONTOS.find((t) => t.id === id);
@@ -1047,13 +1047,29 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
               </div>
               {erroLogos && <p role="alert" className="text-sm text-alerta">Não foi possível carregar as logos.</p>}
               <div className="grid grid-cols-2 gap-2">
-                <label className="grid gap-1 text-sm">Público
-                  <select className={campo} value={produto} onChange={(e) => { setProduto(e.target.value); setQuantidade(""); }}>
-                    <option value="">Todos os produtos</option>
-                    {produtos?.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
-                  </select>
-                </label>
-                <label className="grid gap-1 text-sm">Quantidade
+                <div role="group" aria-label="Público" className="col-span-2 grid gap-1 text-sm">
+                  <span>Público <span className="text-xs text-apoio">(escolha um ou mais)</span></span>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" aria-pressed={!produto} className={cn(botaoBorda, !produto && "border-limao text-limao")} onClick={() => { setProduto(""); setQuantidade(""); }}>
+                      Todos
+                    </button>
+                    {produtos?.map((p) => {
+                      const ids = produto ? produto.split(",") : [];
+                      const ativo = ids.includes(String(p.id));
+                      return (
+                        <button key={p.id} type="button" aria-pressed={ativo} className={cn(botaoBorda, ativo && "border-limao text-limao")}
+                          onClick={() => {
+                            const novo = ativo ? ids.filter((x) => x !== String(p.id)) : [...ids, String(p.id)];
+                            setProduto(novo.join(","));
+                            setQuantidade("");
+                          }}>
+                          {p.nome.replace(/^Nuvox\s+/i, "")}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <label className="col-span-2 grid gap-1 text-sm sm:col-span-1">Quantidade
                   <input className={campo} type="number" min={1} max={maximo || undefined} step={1} value={quantidade} onChange={(e) => setQuantidade(e.target.value)} />
                 </label>
               </div>

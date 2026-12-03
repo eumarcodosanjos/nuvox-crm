@@ -882,14 +882,22 @@ export async function enviarTeste(corpo: unknown) {
 
 /* ── Campanhas ─────────────────────────────────────────────────── */
 
-async function publicoEmail(produtoId: number | null) {
+/** Produtos do público: aceita um id, uma lista "1,2" ou um array. Vazio = todos os produtos. */
+function lerProdutos(v: unknown): number[] {
+  const bruto = Array.isArray(v) ? v : typeof v === "string" ? v.split(",") : v == null ? [] : [v];
+  const ids = bruto.filter((x) => x !== "" && x != null).map(Number);
+  if (ids.some((n) => !Number.isSafeInteger(n) || n < 1) || ids.length > 20) throw new ErroEmail("Produto inválido.");
+  return [...new Set(ids)];
+}
+
+async function publicoEmail(produtoIds: number[]) {
   return consultar<{ id: number; nome: string; email: string }>(
     `SELECT l.id, l.nome, lower(trim(l.email)) AS email FROM leads l
       WHERE l.email IS NOT NULL AND (l.aceita_marketing IS NULL OR l.aceita_marketing <> 0)
         AND NOT EXISTS (SELECT 1 FROM email_descadastros d WHERE d.email = lower(trim(l.email)))
-        AND (? IS NULL OR EXISTS (SELECT 1 FROM negocios n WHERE n.lead_id = l.id AND n.produto_id = ?))
+        AND (? = 0 OR EXISTS (SELECT 1 FROM negocios n WHERE n.lead_id = l.id AND n.produto_id IN (SELECT value FROM json_each(?))))
       ORDER BY l.created_at DESC, l.id DESC`,
-    [produtoId, produtoId],
+    [produtoIds.length, JSON.stringify(produtoIds)],
   ).then((leads) => {
     const unicos = new Map<string, { id: number; nome: string; email: string }>();
     for (const lead of leads) {
@@ -900,14 +908,12 @@ async function publicoEmail(produtoId: number | null) {
 }
 
 export async function contarPublicoEmail(produto: unknown) {
-  const id = produto == null || produto === "" ? null : Number(produto);
-  if (id != null && (!Number.isSafeInteger(id) || id < 1)) throw new ErroEmail("Produto inválido.");
-  const leads = await publicoEmail(id);
+  const leads = await publicoEmail(lerProdutos(produto));
   return { disponiveis: leads.length, exemplo: leads[0]?.id ?? null, limite: MAX_DESTINATARIOS };
 }
 
 export async function criarCampanha(corpo: unknown) {
-  const c = (corpo ?? {}) as { nome?: unknown; assunto?: unknown; corpo?: unknown; leadIds?: unknown; quantidade?: unknown; produtoId?: unknown; marca?: unknown; botaoTexto?: unknown; botaoLink?: unknown };
+  const c = (corpo ?? {}) as { nome?: unknown; assunto?: unknown; corpo?: unknown; leadIds?: unknown; quantidade?: unknown; produtoId?: unknown; produtoIds?: unknown; marca?: unknown; botaoTexto?: unknown; botaoLink?: unknown };
   const nome = typeof c.nome === "string" ? c.nome.trim().slice(0, 80) : "";
   if (!nome) throw new ErroEmail("Dê um nome para a campanha.");
   const { assunto, corpo: texto } = validarMensagem(c);
@@ -919,12 +925,11 @@ export async function criarCampanha(corpo: unknown) {
   let repetidos = 0;
   if (c.quantidade !== undefined) {
     const qtd = c.quantidade;
-    const produto = c.produtoId == null ? null : Number(c.produtoId);
+    const produtos = lerProdutos(c.produtoIds ?? c.produtoId);
     if (typeof qtd !== "number" || !Number.isSafeInteger(qtd) || qtd < 1 || qtd > MAX_DESTINATARIOS) {
       throw new ErroEmail(`Escolha de 1 a ${MAX_DESTINATARIOS} destinatários.`);
     }
-    if (produto != null && (!Number.isSafeInteger(produto) || produto < 1)) throw new ErroEmail("Produto inválido.");
-    const leads = await publicoEmail(produto);
+    const leads = await publicoEmail(produtos);
     if (leads.length < qtd) throw new ErroEmail(`Agora há ${leads.length} e-mails disponíveis. Ajuste a quantidade.`);
     for (const lead of leads.slice(0, qtd)) porEmail.set(lead.email, lead);
   } else {
