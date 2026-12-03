@@ -59,6 +59,10 @@ const ehHtml = (t: string) =>
   /^\s*(<!doctype\s+html|<html[\s>])/i.test(t) || /<\/?(table|div|p|br|body|a|img|h[1-6]|span|td|tr)[\s/>]/i.test(t);
 
 /** Prévia do e-mail HTML num quadro isolado (sem scripts, sem acesso ao CRM). */
+/** Título de campanha para a lista: "{primeiro_nome}, seu exame" vira "Nome, seu exame" (o e-mail enviado já troca pelo nome real). */
+const ROTULOS_MARCADOR: Record<string, string> = { primeiro_nome: "Nome", nome: "Nome", organizacao: "Organização", produto: "Produto" };
+const semMarcadores = (t: string) => t.replace(/\{(\w+)\}/g, (todo, k: string) => ROTULOS_MARCADOR[k] ?? todo);
+
 function PreviaHtml({ html, altura = 420, ajustar = false }: { html: string; altura?: number; ajustar?: boolean }) {
   const [alt, setAlt] = useState(altura);
   return (
@@ -687,10 +691,10 @@ function Lista({ aoAbrir }: { aoAbrir: (id: number) => void }) {
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2">
-                  <span className="truncate text-[15px] font-semibold text-tatame">{c.nome}</span>
+                  <span className="truncate text-[15px] font-semibold text-tatame">{semMarcadores(c.nome)}</span>
                   <span className="num ml-auto shrink-0 text-xs text-apoio">{dataLista(c.criadaEm)}</span>
                 </span>
-                <span className="block truncate text-sm text-apoio">{c.assunto}</span>
+                <span className="block truncate text-sm text-apoio">{semMarcadores(c.assunto)}</span>
                 <span className="num mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-apoio">
                   <span className={cn("flex items-center gap-1", c.enviados && "text-limao")}>
                     <Icone icone={Send} className="size-3" />
@@ -791,7 +795,7 @@ function Detalhe({ id, aoVoltar }: { id: number; aoVoltar: () => void }) {
         >
           <Icone icone={ArrowLeft} className="size-5" />
         </button>
-        <span className="min-w-0 flex-1 truncate text-xs text-apoio">{c.nome}</span>
+        <span className="min-w-0 flex-1 truncate text-xs text-apoio">{semMarcadores(c.nome)}</span>
         {c.falhas > 0 && (
           <button type="button" className={cn(botaoPeq, "text-tatame hover:text-limao")} onClick={reenviar} disabled={!!progresso} title="Pôr as falhas na fila de novo">
             <Icone icone={RotateCcw} className="size-4" />
@@ -808,7 +812,7 @@ function Detalhe({ id, aoVoltar }: { id: number; aoVoltar: () => void }) {
 
       {/* Assunto e remetente */}
       <div>
-        <h2 className="text-lg font-semibold leading-snug text-tatame sm:text-xl">{previa.data?.assunto ?? c.assunto}</h2>
+        <h2 className="text-lg font-semibold leading-snug text-tatame sm:text-xl">{previa.data?.assunto ?? semMarcadores(c.assunto)}</h2>
         <p className="num mt-1 text-xs text-apoio">
           {dataCurta.format(new Date(c.criadaEm))} · {c.total} destinatário{c.total === 1 ? "" : "s"}
         </p>
