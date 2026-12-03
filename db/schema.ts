@@ -410,6 +410,8 @@ export const contratos = sqliteTable(
     lead_id: integer("lead_id").notNull().references(() => leads.id),
     negocio_id: integer("negocio_id").references(() => negocios.id, { onDelete: "set null" }),
     produto_id: integer("produto_id").notNull().references(() => produtos.id),
+    /** Ids dos outros sistemas do mesmo contrato (JSON), além do produto_id. */
+    produtos_extra: text("produtos_extra"),
     /** sistemas | academia | combat | govescolar */
     modelo: text("modelo").notNull(),
     status: text("status", { enum: STATUS_CONTRATO }).notNull().default("rascunho"),

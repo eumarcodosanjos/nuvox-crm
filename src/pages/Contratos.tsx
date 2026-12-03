@@ -25,7 +25,7 @@ import {
 import { useLead, useLeads } from "@/hooks/useLeads";
 import { useProdutos } from "@/hooks/useProdutos";
 import { baixarPdf } from "@/lib/contratos/pdf";
-import { dadosPadrao, fmtData, gerarContrato, MODELOS, type ChaveModelo, type DadosContrato } from "@/lib/contratos/modelos";
+import { dadosPadrao, escopoPadrao, fmtData, gerarContrato, listaE, MODELOS, type ChaveModelo, type DadosContrato } from "@/lib/contratos/modelos";
 import { moeda, normalizar } from "@/lib/formato";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +45,9 @@ const modeloDoProduto = (nome: string): ChaveModelo | null => {
   if (n.includes("gov")) return "govescolar";
   return null;
 };
+
+const curto = (nome: string) => nome.replace(/^Nuvox\s+/, "").replace("Federações", "Sistemas");
+const nomesDe = (c: { produtos: { nome: string }[] }) => listaE(c.produtos.map((p) => curto(p.nome)));
 
 const diasAte = (iso: string) => Math.ceil((new Date(`${iso}T12:00:00Z`).getTime() - Date.now()) / 86_400_000);
 
@@ -67,11 +70,11 @@ function Lista() {
   const [produto, setProduto] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
 
-  const produtos = useMemo(() => [...new Set((data ?? []).map((c) => c.produto))], [data]);
+  const produtos = useMemo(() => [...new Set((data ?? []).flatMap((c) => c.produtos.map((p) => p.nome)))], [data]);
   const filtrados = useMemo(() => {
     const t = normalizar(busca.trim());
     return (data ?? []).filter(
-      (c) => (status === "todos" || c.status === status) && (!produto || c.produto === produto) && (!t || normalizar(`${c.cliente} ${c.contato}`).includes(t)),
+      (c) => (status === "todos" || c.status === status) && (!produto || c.produtos.some((p) => p.nome === produto)) && (!t || normalizar(`${c.cliente} ${c.contato}`).includes(t)),
     );
   }, [data, status, produto, busca]);
 
@@ -99,7 +102,7 @@ function Lista() {
         {produtos.length > 1 &&
           produtos.map((p) => (
             <Filtro key={p} ativo={produto === p} aoClicar={() => setProduto(produto === p ? null : p)}>
-              {p.replace(/^Nuvox\s+/, "").replace("Federações", "Sistemas")}
+              {curto(p)}
             </Filtro>
           ))}
       </div>
@@ -146,7 +149,7 @@ function LinhaContrato({ c }: { c: ContratoResumo }) {
   return (
     <Link to={`/contratos/${c.id}`} className="flex items-start gap-3 px-4 py-3 hover:bg-superficie focus-visible:bg-superficie focus-visible:outline-none">
       <span aria-hidden className="mt-0.5 flex size-10 shrink-0 items-center justify-center text-[15px] font-bold" style={{ background: `${c.produtoCor}26`, color: c.produtoCor }}>
-        {c.produto.replace(/^Nuvox\s+/, "").slice(0, 1).toUpperCase()}
+        {curto(c.produto).slice(0, 1).toUpperCase()}
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
@@ -154,7 +157,8 @@ function LinhaContrato({ c }: { c: ContratoResumo }) {
           <span className={cn("ml-auto shrink-0 text-xs font-semibold", s.cor)}>{s.rotulo}</span>
         </span>
         <span className="block truncate text-sm text-apoio">
-          {c.produto.replace("Federações", "Sistemas")} · {MODELOS[c.modelo]?.nome ?? c.modelo}
+          {nomesDe(c)}
+          {c.produtos.length < 2 && ` · ${MODELOS[c.modelo]?.nome ?? c.modelo}`}
         </span>
         <span className="num mt-0.5 block truncate text-xs text-apoio">
           {partes.length ? partes.join(" · ") : "Valores a definir"}
@@ -175,7 +179,7 @@ function NovoContrato({ aoFechar }: { aoFechar: () => void }) {
   const criar = useCriarContrato();
   const [busca, setBusca] = useState("");
   const [leadId, setLeadId] = useState<number | null>(null);
-  const [produtoId, setProdutoId] = useState<number | null>(null);
+  const [produtoIds, setProdutoIds] = useState<number[]>([]);
   const { data: lead } = useLead(leadId);
 
   const lista = useMemo(() => {
@@ -185,29 +189,33 @@ function NovoContrato({ aoFechar }: { aoFechar: () => void }) {
       .slice(0, 30);
   }, [leads, busca]);
   const escolhido = leads?.find((l) => l.id === leadId) ?? null;
-  const produto = produtos?.find((p) => p.id === produtoId) ?? null;
-  const modelo = produto ? modeloDoProduto(produto.nome) : null;
+  const escolhidos = produtoIds.flatMap((id) => {
+    const p = produtos?.find((x) => x.id === id);
+    const modelo = p ? modeloDoProduto(p.nome) : null;
+    return p && modelo ? [{ p, modelo }] : [];
+  });
+  const alternar = (id: number) => setProdutoIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
 
   function criarRascunho() {
-    if (!leadId || !produto || !modelo) return;
-    // Preenche com o que o CRM já sabe do cliente e do negócio (se for do mesmo produto).
-    const p = dadosPadrao(modelo);
-    const negocio = lead?.negocio && lead.negocio.produto_id === produto.id ? lead.negocio : null;
+    if (!leadId || !escolhidos.length) return;
+    // Preenche com o que o CRM já sabe do cliente e, em cada sistema, do negócio daquele produto.
     const dados: Partial<DadosContrato> = {
       contratanteNome: lead?.organizacao || lead?.nome || "",
       contratanteEndereco: lead?.municipio ? [lead.municipio, lead.uf].filter(Boolean).join("/") : "",
-      principalValor: negocio?.valor_implantacao ?? 0,
-      mensalidadeValor: negocio?.valor_mensal ?? 0,
-      principalParcelas: p.principalParcelas,
+      principalParcelas: dadosPadrao(escolhidos[0]!.modelo).principalParcelas,
+      itens: escolhidos.map(({ p, modelo }) => {
+        const negocio = lead?.negocio && lead.negocio.produto_id === p.id ? lead.negocio : null;
+        return { chave: modelo, escopo: escopoPadrao(modelo), principalValor: negocio?.valor_implantacao ?? 0, mensalidadeValor: negocio?.valor_mensal ?? 0 };
+      }),
     };
-    criar.mutate({ leadId, produtoId: produto.id, dados }, { onSuccess: (c) => navigate(`/contratos/${c.id}`) });
+    criar.mutate({ leadId, produtoIds: escolhidos.map((e) => e.p.id), dados }, { onSuccess: (c) => navigate(`/contratos/${c.id}`) });
   }
 
   return (
     <Dialog open onOpenChange={(v) => !v && aoFechar()}>
       <DialogContent className="flex max-w-lg flex-col overflow-hidden p-5 sm:p-6">
         <DialogTitle>Novo contrato</DialogTitle>
-        <DialogDescription>Escolha o cliente (lead) e o produto. O contrato nasce como rascunho, com os dados que o CRM já tem.</DialogDescription>
+        <DialogDescription>Escolha o cliente (lead) e um ou mais sistemas. O contrato nasce como rascunho, com os dados que o CRM já tem.</DialogDescription>
         <div className="mt-4 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
           <label className="relative">
             <span className="sr-only">Buscar cliente</span>
@@ -222,7 +230,7 @@ function NovoContrato({ aoFechar }: { aoFechar: () => void }) {
                   type="button"
                   onClick={() => {
                     setLeadId(l.id);
-                    setProdutoId(l.negocio?.produtoId ?? null);
+                    setProdutoIds(l.negocio?.produtoId ? [l.negocio.produtoId] : []);
                   }}
                   aria-pressed={leadId === l.id}
                   className={cn("flex min-h-11 w-full flex-col items-start justify-center px-3 py-1.5 text-left hover:bg-podio", leadId === l.id && "bg-podio")}
@@ -236,20 +244,26 @@ function NovoContrato({ aoFechar }: { aoFechar: () => void }) {
           </ul>
           {escolhido && (
             <div className="flex flex-col gap-1.5">
-              <span className="rotulo">Produto</span>
+              <span className="rotulo">Sistemas do contrato (escolha um ou mais)</span>
               <div className="grid grid-cols-2 gap-1.5">
-                {produtos?.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    aria-pressed={produtoId === p.id}
-                    onClick={() => setProdutoId(p.id)}
-                    className={cn("flex min-h-11 items-center gap-2 border px-3 text-left text-sm font-semibold", produtoId === p.id ? "border-tatame text-tatame" : "border-borda text-apoio hover:text-tatame")}
-                  >
-                    <span aria-hidden className="size-2.5 shrink-0" style={{ background: p.cor }} />
-                    {p.nome.replace("Nuvox Federações", "Nuvox Sistemas")}
-                  </button>
-                ))}
+                {produtos?.map((p) => {
+                  const marcado = produtoIds.includes(p.id);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      aria-pressed={marcado}
+                      onClick={() => alternar(p.id)}
+                      className={cn("flex min-h-11 items-center gap-2 border px-3 text-left text-sm font-semibold", marcado ? "border-tatame text-tatame" : "border-borda text-apoio hover:text-tatame")}
+                    >
+                      <span aria-hidden className={cn("flex size-4 shrink-0 items-center justify-center border text-[11px] leading-none", marcado ? "border-limao bg-limao text-podio" : "border-borda")}>
+                        {marcado ? "✓" : ""}
+                      </span>
+                      <span aria-hidden className="size-2.5 shrink-0" style={{ background: p.cor }} />
+                      {p.nome.replace("Nuvox Federações", "Nuvox Sistemas")}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -263,8 +277,8 @@ function NovoContrato({ aoFechar }: { aoFechar: () => void }) {
           <button type="button" className={botaoBorda} onClick={aoFechar}>
             Cancelar
           </button>
-          <button type="button" className={cn(botaoLimao, "flex-1")} disabled={!leadId || !produto || !modelo || criar.isPending} onClick={criarRascunho}>
-            {criar.isPending ? "Criando…" : "Criar rascunho"}
+          <button type="button" className={cn(botaoLimao, "flex-1")} disabled={!leadId || !escolhidos.length || criar.isPending} onClick={criarRascunho}>
+            {criar.isPending ? "Criando…" : escolhidos.length > 1 ? `Criar rascunho com ${escolhidos.length} sistemas` : "Criar rascunho"}
           </button>
         </div>
       </DialogContent>
@@ -274,8 +288,7 @@ function NovoContrato({ aoFechar }: { aoFechar: () => void }) {
 
 /* ── Detalhe ───────────────────────────────────────────────────── */
 
-const nomeArquivo = (c: ContratoDetalhe) =>
-  `Contrato ${c.produto.replace(/^Nuvox\s+/, "").replace("Federações", "Sistemas")} - ${c.cliente}.pdf`.replace(/[^\w.\- À-ÿ]/g, "");
+const nomeArquivo = (c: ContratoDetalhe) => `Contrato ${c.produtos.map((p) => curto(p.nome)).join(" + ")} - ${c.cliente}.pdf`.replace(/[^\w.\- +À-ÿ]/g, "");
 
 function Detalhe({ id }: { id: number }) {
   const { data: c, isPending, isError, error, refetch } = useContrato(id);
@@ -325,7 +338,7 @@ function DetalheContrato({ c, efeitos, aoEfeitos }: { c: ContratoDetalhe; efeito
     leitor.readAsDataURL(arquivo);
   }
 
-  const mensagem = `Olá! Segue o contrato do ${c.produto.replace("Nuvox Federações", "Nuvox Sistemas")} para assinatura pelo gov.br.\n\n1. Abra assinador.iti.br e entre com a sua conta gov.br\n2. Escolha o PDF que estou enviando e assine\n3. Me devolva o PDF assinado\n\nQualquer dúvida é só chamar.`;
+  const mensagem = `Olá! Segue o contrato ${c.produtos.length > 1 ? "dos sistemas" : "do sistema"} ${nomesDe(c)} para assinatura pelo gov.br.\n\n1. Abra assinador.iti.br e entre com a sua conta gov.br\n2. Escolha o PDF que estou enviando e assine\n3. Me devolva o PDF assinado\n\nQualquer dúvida é só chamar.`;
   async function copiar() {
     try {
       await navigator.clipboard.writeText(mensagem);
@@ -356,7 +369,8 @@ function DetalheContrato({ c, efeitos, aoEfeitos }: { c: ContratoDetalhe; efeito
       <div>
         <h1 className="text-xl font-semibold leading-snug text-tatame sm:text-2xl">{c.cliente}</h1>
         <p className="num mt-1 text-xs text-apoio">
-          {c.produto.replace("Federações", "Sistemas")} · {MODELOS[c.modelo].nome}
+          {nomesDe(c)}
+          {c.produtos.length < 2 && ` · ${MODELOS[c.modelo].nome}`}
           {c.inicio && ` · começa em ${fmtData(c.inicio)}`}
           {c.fimMinimo && ` · período mínimo até ${fmtData(c.fimMinimo)}`}
         </p>
@@ -370,7 +384,7 @@ function DetalheContrato({ c, efeitos, aoEfeitos }: { c: ContratoDetalhe; efeito
       )}
       {efeitos && (
         <p role="status" className="border-l-2 border-limao px-3 text-sm text-tatame">
-          Contrato assinado.{efeitos.negocioFechado && " Negócio fechado no Pipeline."}
+          Contrato assinado.{efeitos.negocioFechado && (efeitos.sistemas > 1 ? " Negócios fechados no Pipeline." : " Negócio fechado no Pipeline.")}
           {efeitos.licencaCriada && " Cliente com mensalidade criado."}
           {efeitos.avisoAgendado && " Aviso de renovação agendado nas Tarefas."}
         </p>

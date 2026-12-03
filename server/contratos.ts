@@ -5,7 +5,7 @@
 import { consultar } from "./db.js";
 import { ErroFluxo } from "./fluxo.js";
 import { moverNegocio } from "./pipeline.js";
-import { addMeses, dadosPadrao, dataValida, diaAnterior, type ChaveModelo, type DadosContrato } from "../src/lib/contratos/modelos.js";
+import { addMeses, dadosPadrao, dataValida, diaAnterior, escopoPadrao, itensDe, type ChaveModelo, type DadosContrato, type ItemContrato } from "../src/lib/contratos/modelos.js";
 
 const MODELOS: ChaveModelo[] = ["sistemas", "academia", "combat", "govescolar"];
 const STATUS = ["rascunho", "aguardando", "assinado", "encerrado", "cancelado"] as const;
@@ -23,21 +23,45 @@ const inteiro = (v: unknown, min: number, max: number, padrao: number) => {
 };
 const data = (v: unknown, padrao: string) => (typeof v === "string" && dataValida(v) ? v : padrao);
 
+/** Sistemas do contrato: no máximo 4, sem repetir, com módulos e valores. */
+function limparItens(bruto: unknown): ItemContrato[] | undefined {
+  if (!Array.isArray(bruto)) return undefined;
+  const vistos = new Set<ChaveModelo>();
+  const itens: ItemContrato[] = [];
+  for (const x of bruto.slice(0, 4)) {
+    const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+    const chave = MODELOS.find((m) => m === o.chave);
+    if (!chave || vistos.has(chave)) continue;
+    vistos.add(chave);
+    itens.push({
+      chave,
+      escopo: (Array.isArray(o.escopo) ? o.escopo : escopoPadrao(chave)).map((e) => texto(e, 300, "")).filter(Boolean).slice(0, 20),
+      principalValor: inteiro(o.principalValor, 0, 100_000_000, 0),
+      mensalidadeValor: inteiro(o.mensalidadeValor, 0, 100_000_000, 0),
+    });
+  }
+  return itens.length ? itens : undefined;
+}
+
 /** Junta o que veio do navegador com os padrões do modelo, sem aceitar tipo errado nem campo fora do modelo. */
 export function limparDados(chave: ChaveModelo, bruto: unknown): DadosContrato {
   const p = dadosPadrao(chave);
   const b = (bruto && typeof bruto === "object" ? bruto : {}) as Record<string, unknown>;
+  const itens = limparItens(b.itens);
+  const soma = (campo: "principalValor" | "mensalidadeValor") => (itens ?? []).reduce((t, i) => t + i[campo], 0);
   return {
+    itens,
     contratanteNome: texto(b.contratanteNome, 200, p.contratanteNome),
     contratanteTipo: texto(b.contratanteTipo, 80, p.contratanteTipo),
     contratanteCnpj: texto(b.contratanteCnpj, 30, p.contratanteCnpj),
     contratanteEndereco: texto(b.contratanteEndereco, 300, p.contratanteEndereco),
     representanteNome: texto(b.representanteNome, 150, p.representanteNome),
     representanteCargo: texto(b.representanteCargo, 80, p.representanteCargo),
-    principalValor: inteiro(b.principalValor, 0, 100_000_000, p.principalValor),
+    // Com sistemas na lista, o total é a soma deles.
+    principalValor: itens ? soma("principalValor") : inteiro(b.principalValor, 0, 100_000_000, p.principalValor),
     principalParcelas: inteiro(b.principalParcelas, 1, 60, p.principalParcelas),
     principalPrimeiroVencimento: data(b.principalPrimeiroVencimento, p.principalPrimeiroVencimento),
-    mensalidadeValor: inteiro(b.mensalidadeValor, 0, 100_000_000, p.mensalidadeValor),
+    mensalidadeValor: itens ? soma("mensalidadeValor") : inteiro(b.mensalidadeValor, 0, 100_000_000, p.mensalidadeValor),
     mensalidadeInicio: data(b.mensalidadeInicio, p.mensalidadeInicio),
     mensalidadeDia: inteiro(b.mensalidadeDia, 1, 28, p.mensalidadeDia),
     periodoMinimoMeses: inteiro(b.periodoMinimoMeses, 0, 120, p.periodoMinimoMeses),
@@ -49,7 +73,7 @@ export function limparDados(chave: ChaveModelo, bruto: unknown): DadosContrato {
     suspensaoDias: inteiro(b.suspensaoDias, 1, 365, p.suspensaoDias),
     rescisaoAtrasoDias: inteiro(b.rescisaoAtrasoDias, 1, 365, p.rescisaoAtrasoDias),
     objetoComplemento: texto(b.objetoComplemento, 300, p.objetoComplemento),
-    escopo: (Array.isArray(b.escopo) ? b.escopo : p.escopo).map((x) => texto(x, 300, "")).filter(Boolean).slice(0, 20),
+    escopo: itens ? itens[0]!.escopo : (Array.isArray(b.escopo) ? b.escopo : p.escopo).map((x) => texto(x, 300, "")).filter(Boolean).slice(0, 20),
     observacaoPreco: texto(b.observacaoPreco, 1000, p.observacaoPreco),
     clausulasExtras: texto(b.clausulasExtras, 6000, p.clausulasExtras),
     processo: texto(b.processo, 200, p.processo),
@@ -72,6 +96,37 @@ function modeloDoProduto(nome: string): ChaveModelo | null {
   return null;
 }
 
+type InfoProduto = { id: number; nome: string; cor: string; chave: ChaveModelo | null };
+
+/** Produtos do CRM com o modelo de contrato de cada um. */
+async function mapaProdutos() {
+  const lista = await consultar<{ id: number; nome: string; cor: string }>(`SELECT id, nome, cor FROM produtos`);
+  const info: InfoProduto[] = lista.map((p) => ({ ...p, chave: modeloDoProduto(p.nome) }));
+  return {
+    porId: new Map(info.map((p) => [p.id, p])),
+    idDaChave: (c: ChaveModelo) => info.find((p) => p.chave === c)?.id ?? null,
+  };
+}
+type MapaProdutos = Awaited<ReturnType<typeof mapaProdutos>>;
+
+/** Deixa a lista de sistemas na ordem dos produtos escolhidos, com os módulos padrão dos que faltam. */
+function alinharItens(chaves: ChaveModelo[], d: DadosContrato): DadosContrato {
+  const itens: ItemContrato[] = chaves.map((chave, i) => {
+    const feito = d.itens?.find((x) => x.chave === chave);
+    if (feito) return feito;
+    // Contrato de um sistema só, vindo do formato antigo (campos soltos).
+    if (!d.itens && chaves.length === 1 && i === 0) return { chave, escopo: d.escopo, principalValor: d.principalValor, mensalidadeValor: d.mensalidadeValor };
+    return { chave, escopo: escopoPadrao(chave), principalValor: 0, mensalidadeValor: 0 };
+  });
+  return {
+    ...d,
+    itens,
+    escopo: itens[0]!.escopo,
+    principalValor: itens.reduce((t, i) => t + i.principalValor, 0),
+    mensalidadeValor: itens.reduce((t, i) => t + i.mensalidadeValor, 0),
+  };
+}
+
 function resumoDe(d: DadosContrato) {
   const inicio = d.mensalidadeValor > 0 ? d.mensalidadeInicio : d.principalValor > 0 ? d.principalPrimeiroVencimento : null;
   // Último dia do período mínimo (o mesmo que o texto do contrato mostra).
@@ -86,6 +141,7 @@ type Linha = {
   lead_id: number;
   negocio_id: number | null;
   produto_id: number;
+  produtos_extra: string | null;
   modelo: string;
   status: Status;
   valor_implantacao: number;
@@ -105,7 +161,7 @@ type Linha = {
 };
 
 const SELECT = `
-  SELECT c.id, c.lead_id, c.negocio_id, c.produto_id, c.modelo, c.status, c.valor_implantacao, c.valor_mensal,
+  SELECT c.id, c.lead_id, c.negocio_id, c.produto_id, c.produtos_extra, c.modelo, c.status, c.valor_implantacao, c.valor_mensal,
          c.inicio, c.fim_minimo, c.enviado_em, c.assinado_em, c.created_at, c.atualizado_em,
          l.nome AS cliente, l.organizacao, p.nome AS produto, p.cor AS produto_cor,
          a.nome AS arquivo_nome, a.tamanho AS arquivo_tamanho
@@ -114,7 +170,21 @@ const SELECT = `
     JOIN produtos p ON p.id = c.produto_id
     LEFT JOIN contratos_arquivos a ON a.contrato_id = c.id`;
 
-const paraApi = (l: Linha) => ({
+const idsDe = (l: { produto_id: number; produtos_extra: string | null }): number[] => {
+  let extras: unknown = [];
+  try {
+    extras = l.produtos_extra ? JSON.parse(l.produtos_extra) : [];
+  } catch {
+    /* sem extras */
+  }
+  return [l.produto_id, ...(Array.isArray(extras) ? extras.filter((n): n is number => Number.isInteger(n)) : [])];
+};
+
+const paraApi = (l: Linha, mapa: MapaProdutos) => ({
+  produtos: idsDe(l).flatMap((id) => {
+    const p = mapa.porId.get(id);
+    return p ? [{ id, nome: p.nome, cor: p.cor }] : [];
+  }),
   id: l.id,
   leadId: l.lead_id,
   negocioId: l.negocio_id,
@@ -137,8 +207,8 @@ const paraApi = (l: Linha) => ({
 });
 
 export async function listarContratos() {
-  const linhas = await consultar<Linha>(`${SELECT} ORDER BY c.id DESC LIMIT 500`);
-  return linhas.map(paraApi);
+  const [linhas, mapa] = await Promise.all([consultar<Linha>(`${SELECT} ORDER BY c.id DESC LIMIT 500`), mapaProdutos()]);
+  return linhas.map((l) => paraApi(l, mapa));
 }
 
 export async function detalheContrato(id: number) {
@@ -153,45 +223,50 @@ export async function detalheContrato(id: number) {
   } catch {
     dados = dadosPadrao(l.modelo as ChaveModelo);
   }
-  return { ...paraApi(l), dados };
+  return { ...paraApi(l, await mapaProdutos()), dados };
 }
 
 /* ── Escrita ───────────────────────────────────────────────────── */
 
 async function lerAlvo(corpo: Record<string, unknown>) {
   const leadId = inteiro(corpo.leadId, 0, 2_000_000_000, 0);
-  const produtoId = inteiro(corpo.produtoId, 0, 1_000_000, 0);
   const [lead] = await consultar<{ id: number }>(`SELECT id FROM leads WHERE id = ?`, [leadId]);
   if (!lead) throw new ErroFluxo("Escolha o cliente (lead) do contrato.", 422);
-  const [produto] = await consultar<{ nome: string }>(`SELECT nome FROM produtos WHERE id = ?`, [produtoId]);
-  if (!produto) throw new ErroFluxo("Escolha o produto do contrato.", 422);
-  const modelo = modeloDoProduto(produto.nome);
-  if (!modelo || !MODELOS.includes(modelo)) throw new ErroFluxo("Esse produto ainda não tem modelo de contrato.", 422);
+  const brutos = Array.isArray(corpo.produtoIds) ? corpo.produtoIds : [corpo.produtoId];
+  const produtoIds = [...new Set(brutos.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 4);
+  if (!produtoIds.length) throw new ErroFluxo("Escolha o produto do contrato.", 422);
+  const mapa = await mapaProdutos();
+  const chaves: ChaveModelo[] = [];
+  for (const id of produtoIds) {
+    const p = mapa.porId.get(id);
+    if (!p) throw new ErroFluxo("Escolha o produto do contrato.", 422);
+    if (!p.chave || !MODELOS.includes(p.chave)) throw new ErroFluxo(`${p.nome} ainda não tem modelo de contrato.`, 422);
+    chaves.push(p.chave);
+  }
   const [negocio] = await consultar<{ id: number }>(
     `SELECT id FROM negocios WHERE lead_id = ? AND produto_id = ? ORDER BY created_at DESC, id DESC LIMIT 1`,
-    [leadId, produtoId],
+    [leadId, produtoIds[0]!],
   );
-  return { leadId, produtoId, modelo, negocioId: negocio?.id ?? null };
+  return { leadId, produtoIds, chaves, negocioId: negocio?.id ?? null };
 }
 
 export async function criarContrato(corpo: unknown) {
   const c = (corpo ?? {}) as Record<string, unknown>;
   const alvo = await lerAlvo(c);
-  const dados = limparDados(alvo.modelo, c.dados);
+  const dados = alinharItens(alvo.chaves, limparDados(alvo.chaves[0]!, c.dados));
   const r = resumoDe(dados);
   const [novo] = await consultar<{ id: number }>(
-    `INSERT INTO contratos (lead_id, negocio_id, produto_id, modelo, dados, valor_implantacao, valor_mensal, inicio, fim_minimo)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-    [alvo.leadId, alvo.negocioId, alvo.produtoId, alvo.modelo, JSON.stringify(dados), r.valorImplantacao, r.valorMensal, r.inicio, r.fimMinimo],
+    `INSERT INTO contratos (lead_id, negocio_id, produto_id, produtos_extra, modelo, dados, valor_implantacao, valor_mensal, inicio, fim_minimo)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    [alvo.leadId, alvo.negocioId, alvo.produtoIds[0]!, alvo.produtoIds.length > 1 ? JSON.stringify(alvo.produtoIds.slice(1)) : null, alvo.chaves[0]!, JSON.stringify(dados), r.valorImplantacao, r.valorMensal, r.inicio, r.fimMinimo],
   );
   return detalheContrato(novo!.id);
 }
 
-async function lerStatus(id: number): Promise<{ status: Status; modelo: ChaveModelo; lead_id: number; produto_id: number; negocio_id: number | null }> {
-  const [c] = await consultar<{ status: Status; modelo: ChaveModelo; lead_id: number; produto_id: number; negocio_id: number | null }>(
-    `SELECT status, modelo, lead_id, produto_id, negocio_id FROM contratos WHERE id = ?`,
-    [id],
-  );
+type Basico = { status: Status; modelo: ChaveModelo; lead_id: number; produto_id: number; produtos_extra: string | null; negocio_id: number | null; dados: string };
+
+async function lerStatus(id: number): Promise<Basico> {
+  const [c] = await consultar<Basico>(`SELECT status, modelo, lead_id, produto_id, produtos_extra, negocio_id, dados FROM contratos WHERE id = ?`, [id]);
   if (!c) throw new ErroFluxo("Contrato não encontrado.", 404);
   return c;
 }
@@ -203,9 +278,21 @@ export async function salvarContrato(id: number, corpo: unknown) {
   }
   const dados = limparDados(atual.modelo, (corpo as { dados?: unknown } | null)?.dados);
   const r = resumoDe(dados);
+  // Com a lista de sistemas, o contrato acompanha: produto principal, os outros e o modelo.
+  let produtoId = atual.produto_id;
+  let extras = atual.produtos_extra;
+  let modelo = atual.modelo;
+  if (dados.itens?.length) {
+    const mapa = await mapaProdutos();
+    const ids = dados.itens.map((i) => mapa.idDaChave(i.chave));
+    if (ids.some((x) => x == null)) throw new ErroFluxo("Um dos sistemas escolhidos ainda não tem produto no CRM.", 422);
+    produtoId = ids[0]!;
+    extras = ids.length > 1 ? JSON.stringify(ids.slice(1)) : null;
+    modelo = dados.itens[0]!.chave;
+  }
   await consultar(
-    `UPDATE contratos SET dados = ?, valor_implantacao = ?, valor_mensal = ?, inicio = ?, fim_minimo = ?, atualizado_em = ${AGORA} WHERE id = ?`,
-    [JSON.stringify(dados), r.valorImplantacao, r.valorMensal, r.inicio, r.fimMinimo, id],
+    `UPDATE contratos SET dados = ?, valor_implantacao = ?, valor_mensal = ?, inicio = ?, fim_minimo = ?, produto_id = ?, produtos_extra = ?, modelo = ?, atualizado_em = ${AGORA} WHERE id = ?`,
+    [JSON.stringify(dados), r.valorImplantacao, r.valorMensal, r.inicio, r.fimMinimo, produtoId, extras, modelo, id],
   );
   return detalheContrato(id);
 }
@@ -225,30 +312,40 @@ const TRANSICOES: Record<Status, Status[]> = {
   cancelado: ["rascunho"],
 };
 
-/** Quando o contrato vira "assinado": fecha o negócio, cria a licença do cliente e agenda o aviso de renovação. */
-async function aoAssinar(id: number, c: Awaited<ReturnType<typeof lerStatus>>) {
-  const [k] = await consultar<{ valor_mensal: number; inicio: string | null; fim_minimo: string | null }>(
-    `SELECT valor_mensal, inicio, fim_minimo FROM contratos WHERE id = ?`,
-    [id],
-  );
-  const efeitos = { negocioFechado: false, licencaCriada: false, avisoAgendado: false };
-  if (c.negocio_id) {
-    const [n] = await consultar<{ etapa: string }>(`SELECT etapa FROM negocios WHERE id = ?`, [c.negocio_id]);
+/** Quando o contrato vira "assinado": fecha os negócios, cria a licença de cada sistema e agenda o aviso de renovação. */
+async function aoAssinar(id: number, c: Basico) {
+  const [k] = await consultar<{ inicio: string | null; fim_minimo: string | null }>(`SELECT inicio, fim_minimo FROM contratos WHERE id = ?`, [id]);
+  let dados: DadosContrato;
+  try {
+    dados = limparDados(c.modelo, JSON.parse(c.dados));
+  } catch {
+    dados = dadosPadrao(c.modelo);
+  }
+  const mapa = await mapaProdutos();
+  const sistemas = itensDe(c.modelo, dados);
+  const efeitos = { negocioFechado: false, licencaCriada: false, avisoAgendado: false, sistemas: sistemas.length };
+  for (const it of sistemas) {
+    const pid = mapa.idDaChave(it.chave) ?? (sistemas.length === 1 ? c.produto_id : null);
+    if (!pid) continue;
+    const [n] = await consultar<{ id: number; etapa: string }>(
+      `SELECT id, etapa FROM negocios WHERE lead_id = ? AND produto_id = ? ORDER BY created_at DESC, id DESC LIMIT 1`,
+      [c.lead_id, pid],
+    );
     if (n && n.etapa !== "fechado") {
-      await moverNegocio(c.negocio_id, "fechado");
+      await moverNegocio(n.id, "fechado");
       efeitos.negocioFechado = true;
     }
-  }
-  if (k && k.valor_mensal > 0) {
-    const [ja] = await consultar(`SELECT 1 FROM licencas WHERE lead_id = ? AND produto_id = ? AND ativa = 1 LIMIT 1`, [c.lead_id, c.produto_id]);
-    if (!ja) {
-      await consultar(`INSERT INTO licencas (lead_id, produto_id, valor_mensal, inicio, ativa) VALUES (?, ?, ?, ?, 1)`, [
-        c.lead_id,
-        c.produto_id,
-        k.valor_mensal,
-        k.inicio ?? new Date().toISOString().slice(0, 10),
-      ]);
-      efeitos.licencaCriada = true;
+    if (it.mensalidadeValor > 0) {
+      const [ja] = await consultar(`SELECT 1 FROM licencas WHERE lead_id = ? AND produto_id = ? AND ativa = 1 LIMIT 1`, [c.lead_id, pid]);
+      if (!ja) {
+        await consultar(`INSERT INTO licencas (lead_id, produto_id, valor_mensal, inicio, ativa) VALUES (?, ?, ?, ?, 1)`, [
+          c.lead_id,
+          pid,
+          it.mensalidadeValor,
+          k?.inicio ?? new Date().toISOString().slice(0, 10),
+        ]);
+        efeitos.licencaCriada = true;
+      }
     }
   }
   if (k?.fim_minimo) {
@@ -256,13 +353,13 @@ async function aoAssinar(id: number, c: Awaited<ReturnType<typeof lerStatus>>) {
     const aviso = new Date(`${k.fim_minimo}T12:00:00.000Z`);
     aviso.setUTCDate(aviso.getUTCDate() - 60);
     if (aviso.getTime() > Date.now()) {
-      const [q] = await consultar<{ nome: string }>(`SELECT nome FROM produtos WHERE id = ?`, [c.produto_id]);
+      const nomes = idsDe(c).map((pid) => mapa.porId.get(pid)?.nome).filter(Boolean).join(" + ");
       await consultar(
         `INSERT INTO tarefas (lead_id, titulo, canal, data_hora, descricao, ref_externa) VALUES (?, ?, 'financeiro', ?, ?, ?)
          ON CONFLICT (ref_externa) DO NOTHING`,
         [
           c.lead_id,
-          `Contrato ${q?.nome ?? ""}: período mínimo termina em 60 dias`,
+          `Contrato ${nomes}: período mínimo termina em 60 dias`,
           aviso.toISOString(),
           "Conversar sobre renovação e reajuste (IPCA) antes do fim do período mínimo.",
           `contrato:${id}:renovacao`,
@@ -296,7 +393,7 @@ export async function mudarStatus(id: number, corpo: unknown) {
   if (novo === "assinado") efeitos = await aoAssinar(id, atual);
   if (novo === "encerrado") {
     // Cliente deixa de contar na receita recorrente.
-    await consultar(`UPDATE licencas SET ativa = 0 WHERE lead_id = ? AND produto_id = ?`, [atual.lead_id, atual.produto_id]);
+    for (const pid of idsDe(atual)) await consultar(`UPDATE licencas SET ativa = 0 WHERE lead_id = ? AND produto_id = ?`, [atual.lead_id, pid]);
   }
   return { ...(await detalheContrato(id)), efeitos };
 }

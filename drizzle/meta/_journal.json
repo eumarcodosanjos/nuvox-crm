@@ -134,6 +134,13 @@
       "when": 1796308811571,
       "tag": "0018_contratos",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796310621518,
+      "tag": "0019_contratos_multi",
+      "breakpoints": true
     }
   ]
 }

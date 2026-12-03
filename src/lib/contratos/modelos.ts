@@ -27,7 +27,17 @@ export const PRESTADOR = {
   representante: "Marco Antonio Leite Rodrigues dos Anjos",
 };
 
+/** Um sistema dentro do contrato: seus módulos e seus valores. */
+export interface ItemContrato {
+  chave: ChaveModelo;
+  escopo: string[];
+  principalValor: number;
+  mensalidadeValor: number;
+}
+
 export interface DadosContrato {
+  /** Sistemas do contrato (1 ou mais). Contratos antigos não têm: valem os campos soltos abaixo. */
+  itens?: ItemContrato[];
   // Contratante
   contratanteNome: string;
   contratanteTipo: string;
@@ -67,6 +77,22 @@ export interface DadosContrato {
   foro: string;
   testemunhas: boolean;
 }
+
+/** "A, B e C". */
+export const listaE = (nomes: string[]) => (nomes.length < 2 ? (nomes[0] ?? "") : `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]}`);
+
+/** Sistemas do contrato: a lista nova ou, nos contratos antigos, um só montado dos campos soltos. */
+export function itensDe(chave: ChaveModelo, d: DadosContrato): ItemContrato[] {
+  return d.itens?.length ? d.itens : [{ chave, escopo: d.escopo, principalValor: d.principalValor, mensalidadeValor: d.mensalidadeValor }];
+}
+
+/** Valor total do contrato: a soma dos sistemas. */
+export function totais(chave: ChaveModelo, d: DadosContrato) {
+  const itens = itensDe(chave, d);
+  return { principal: itens.reduce((t, i) => t + i.principalValor, 0), mensal: itens.reduce((t, i) => t + i.mensalidadeValor, 0) };
+}
+
+export const escopoPadrao = (chave: ChaveModelo) => [...ESCOPO_PADRAO[chave]];
 
 export type Bloco =
   | { tipo: "p"; texto: string }
@@ -266,12 +292,19 @@ const ORDEM: Record<ChaveModelo, IdClausula[]> = {
   govescolar: ["objeto", "preco", "suporte", "inadimplencia", "pi", "lgpd", "sigilo", "resp", "publico", "vigencia", "gerais", "foro"],
 };
 
-export function gerarContrato(chave: ChaveModelo, d: DadosContrato): DocumentoContrato {
-  const ids: IdClausula[] = [...ORDEM[chave]];
+export function gerarContrato(chave: ChaveModelo, dados: DadosContrato): DocumentoContrato {
+  const sistemas = itensDe(chave, dados);
+  const multi = sistemas.length > 1;
+  const chaves = sistemas.map((i) => i.chave);
+  const tot = totais(chave, dados);
+  // De agora em diante, os valores do contrato são os totais (a soma dos sistemas).
+  const d: DadosContrato = { ...dados, principalValor: tot.principal, mensalidadeValor: tot.mensal };
+  const dev = chaves.includes("sistemas");
+  const base: ChaveModelo = dev ? "sistemas" : chaves.includes("govescolar") ? "govescolar" : (chaves[0] ?? chave);
+  const ids: IdClausula[] = [...ORDEM[base]];
   if (d.clausulasExtras.trim()) ids.splice(ids.indexOf("foro"), 0, "extras");
   const num = (id: IdClausula) => ids.indexOf(id) + 1;
-  const dev = chave === "sistemas";
-  const produto = MODELOS[chave].produto;
+  const produto = listaE(chaves.map((k) => MODELOS[k].produto));
   const lista = parcelasPrincipal(d.principalValor, d.principalParcelas);
   const temPrincipal = lista.length > 0;
   const temMensal = d.mensalidadeValor > 0;
@@ -282,8 +315,29 @@ export function gerarContrato(chave: ChaveModelo, d: DadosContrato): DocumentoCo
       .filter((t): t is string => !!t)
       .map((t, i) => ({ tipo: "p", texto: `${num(id)}.${i + 1}${i === 0 ? "." : ""} ${t}` }));
 
+  /** Objeto de um contrato com mais de um sistema: cada um com seus módulos. */
+  const objetoMultiplo = (): ClausulaDoc => {
+    const blocos: Bloco[] = [];
+    let n = 0;
+    const p = (texto: string) => blocos.push({ tipo: "p", texto: `${num("objeto")}.${++n}${n === 1 ? "." : ""} ${texto}` });
+    const compl = d.objetoComplemento.trim() ? `, ${d.objetoComplemento.trim().replace(/\.$/, "")}` : "";
+    p(
+      dev
+        ? `Objeto. O PRESTADOR fornecerá à CONTRATANTE os sistemas indicados abaixo${compl}: o ${MODELOS.sistemas.produto}, por desenvolvimento, licenciamento e manutenção, e os demais, por licenciamento de uso e suporte, conforme o escopo, os valores e as condições deste documento.`
+        : `Objeto. O PRESTADOR licencia à CONTRATANTE o uso dos sistemas indicados abaixo${compl}, com acesso pela internet e para as atividades da CONTRATANTE, conforme o escopo, os valores e as condições deste documento.`,
+    );
+    for (const it of sistemas) {
+      blocos.push({ tipo: "p", texto: `${num("objeto")}.${++n}. ${MODELOS[it.chave].produto}. ${it.chave === "sistemas" ? "O escopo inicial compreende" : "O sistema compreende"} os seguintes módulos e núcleos funcionais:` });
+      blocos.push({ tipo: "lista", itens: it.escopo.filter((x) => x.trim()) });
+    }
+    if (dev) p("O detalhamento de telas, fluxos, campos, regras e prioridades do sistema em desenvolvimento será validado entre as partes por escrito, inclusive por e-mail ou aplicativo de mensagens.");
+    blocos.push({ tipo: "p", texto: `${num("objeto")}.${++n} Funcionalidades que não estejam nos escopos acima, ou que não tenham sido expressamente aprovadas antes da contratação, serão consideradas evolução ou serviço adicional e dependerão de orçamento e aceite específicos.` });
+    blocos.push({ tipo: "p", texto: `${num("objeto")}.${++n} Os sistemas são oferecidos com as limitações técnicas das ferramentas, integrações e serviços de terceiros utilizados, e podem ser atualizados pelo PRESTADOR para manter segurança, compatibilidade e qualidade.` });
+    return { titulo: "OBJETO E ESCOPO", blocos };
+  };
+
   const C: Record<IdClausula, () => ClausulaDoc> = {
-    objeto: () => ({
+    objeto: () => multi ? objetoMultiplo() : ({
       titulo: "OBJETO E ESCOPO",
       blocos: [
         ...itens("objeto", [
@@ -292,7 +346,7 @@ export function gerarContrato(chave: ChaveModelo, d: DadosContrato): DocumentoCo
             : `Objeto. O PRESTADOR licencia à CONTRATANTE o uso do sistema ${produto}${d.objetoComplemento.trim() ? `, ${d.objetoComplemento.trim().replace(/\.$/, "")}` : ""}, com acesso pela internet e para as atividades da CONTRATANTE, conforme o escopo, os valores e as condições deste documento.`,
           `${dev ? "O escopo inicial compreende" : "O sistema compreende"} os seguintes módulos e núcleos funcionais:`,
         ]),
-        { tipo: "lista", itens: d.escopo.filter((x) => x.trim()) },
+        { tipo: "lista", itens: (sistemas[0]?.escopo ?? d.escopo).filter((x) => x.trim()) },
         ...(dev
           ? ([
               "O detalhamento de telas, fluxos, campos, regras e prioridades será validado entre as partes por escrito, inclusive por e-mail ou aplicativo de mensagens. Funcionalidades que não estejam relacionadas ao escopo acima nem tenham sido expressamente aprovadas antes da contratação serão consideradas evolução ou serviço adicional.",
@@ -316,12 +370,25 @@ export function gerarContrato(chave: ChaveModelo, d: DadosContrato): DocumentoCo
     }),
 
     preco: () => {
-      const { descricao, rotulo } = PRINCIPAL[chave];
+      const { descricao, rotulo } = multi
+        ? { descricao: dev ? "desenvolvimento e licenciamento dos sistemas" : "licenciamento de uso dos sistemas", rotulo: "Valor" }
+        : PRINCIPAL[chaves[0] ?? chave];
       const blocos: Bloco[] = [];
       let n = 0;
       const p = (texto: string) => blocos.push({ tipo: "p", texto: `${num("preco")}.${++n}${n === 1 ? "." : ""} ${texto}` });
+      if (multi) {
+        p("Composição. O preço de cada sistema é o seguinte:");
+        blocos.push({
+          tipo: "tabela",
+          cabecalho: ["Sistema", "Projeto ou licença", "Mensalidade"],
+          linhas: [
+            ...sistemas.map((it) => [MODELOS[it.chave].produto, it.principalValor ? moedaBR(it.principalValor) : "—", it.mensalidadeValor ? moedaBR(it.mensalidadeValor) : "—"]),
+            ["Total", tot.principal ? moedaBR(tot.principal) : "—", tot.mensal ? moedaBR(tot.mensal) : "—"],
+          ],
+        });
+      }
       if (temPrincipal) {
-        p(`${dev ? "Desenvolvimento" : "Valor"}. Pelo ${descricao}, a CONTRATANTE pagará o valor total de ${moedaComExtenso(d.principalValor)}, ${textoParcelas(d, lista)}.`);
+        p(`${multi ? "Valor total" : dev ? "Desenvolvimento" : "Valor"}. Pelo ${descricao}, a CONTRATANTE pagará o valor total de ${moedaComExtenso(d.principalValor)}, ${textoParcelas(d, lista)}.`);
         if (lista.length > 1 || temMensal) {
           const t = cronograma(d, rotulo, dev ? "Manutenção" : "Mensalidade");
           blocos.push({ tipo: "tabela", cabecalho: t.cabecalho, linhas: t.linhas });
@@ -343,7 +410,7 @@ export function gerarContrato(chave: ChaveModelo, d: DadosContrato): DocumentoCo
         titulo: "MANUTENÇÃO E SUPORTE",
         blocos: itens("manutencao", [
           temMensal
-            ? `Mensalidade. A manutenção terá valor de ${moedaComExtenso(d.mensalidadeValor)} por mês.${antes ? ` Os vencimentos anteriores a ${mesAno(d.mensalidadeInicio)} são isentos.` : ""} A cobrança começa em ${mesAno(d.mensalidadeInicio)} e permanece mensalmente, com vencimento no dia ${d.mensalidadeDia} de cada mês. A contratação da manutenção observará o período mínimo previsto na Cláusula ${num("vigencia")}.`
+            ? `Mensalidade. A manutenção${multi ? " e o suporte dos sistemas terão valor total" : " terá valor"} de ${moedaComExtenso(d.mensalidadeValor)} por mês${multi ? `, conforme a composição da Cláusula ${num("preco")}` : ""}.${antes ? ` Os vencimentos anteriores a ${mesAno(d.mensalidadeInicio)} são isentos.` : ""} A cobrança começa em ${mesAno(d.mensalidadeInicio)} e permanece mensalmente, com vencimento no dia ${d.mensalidadeDia} de cada mês. A contratação da manutenção observará o período mínimo previsto na Cláusula ${num("vigencia")}.`
             : "Mensalidade. A manutenção será cobrada nas condições definidas em proposta ou aditivo assinado pelas partes.",
           "A manutenção inclui correções de falhas reproduzíveis, atualizações técnicas de compatibilidade, acompanhamento básico do funcionamento e suporte remoto em horário comercial, conforme disponibilidade operacional do PRESTADOR.",
           "A manutenção não inclui novos módulos, reformulação de funcionalidades aprovadas, migração extraordinária de dados, atendimento presencial, produção de conteúdo, treinamento adicional, integrações novas nem correções causadas por terceiros, uso indevido ou alteração do sistema sem autorização.",
@@ -408,7 +475,7 @@ export function gerarContrato(chave: ChaveModelo, d: DadosContrato): DocumentoCo
       titulo: "RESPONSABILIDADES E LIMITES",
       blocos: itens("resp", [
         "Responsabilidades da CONTRATANTE. Compete à CONTRATANTE manter a exatidão e licitude dos dados cadastrados, administrar seus usuários e permissões, proteger credenciais e utilizar o sistema conforme a lei, seus regulamentos e as orientações técnicas.",
-        `O PRESTADOR não responderá por ${DECISOES[chave]} tomadas com base em dados incorretos, indisponibilidade de serviços de terceiros, falhas de internet, equipamentos da CONTRATANTE, uso indevido, força maior ou alterações não autorizadas.`,
+        `O PRESTADOR não responderá por ${multi ? "decisões esportivas, pedagógicas ou administrativas" : DECISOES[chaves[0] ?? chave]} tomadas com base em dados incorretos, indisponibilidade de serviços de terceiros, falhas de internet, equipamentos da CONTRATANTE, uso indevido, força maior ou alterações não autorizadas.`,
         "Nenhuma das partes responderá por lucros cessantes, perda de chance ou danos indiretos, salvo dolo, violação de confidencialidade, infração de propriedade intelectual ou hipótese em que a limitação seja vedada por lei.",
         "Observadas as exceções legais e o item anterior, a responsabilidade total do PRESTADOR relacionada a este contrato ficará limitada ao total efetivamente pago pela CONTRATANTE nos 12 (doze) meses anteriores ao fato gerador.",
       ]),
@@ -480,21 +547,23 @@ export function gerarContrato(chave: ChaveModelo, d: DadosContrato): DocumentoCo
   });
 
   const avisos: string[] = [];
-  if (MODELOS[chave].minuta) avisos.push("Minuta baseada no contrato da Federação. Peça revisão jurídica antes do primeiro uso.");
-  if (chave === "govescolar") avisos.push("Contrato com órgão público: confirme com o jurídico as exigências específicas (modalidade, vigência, reajuste e fiscalização).");
+  if (chaves.some((k) => MODELOS[k].minuta)) avisos.push("Minuta baseada no contrato da Federação. Peça revisão jurídica antes do primeiro uso.");
+  if (chaves.includes("govescolar")) avisos.push("Contrato com órgão público: confirme com o jurídico as exigências específicas (modalidade, vigência, reajuste e fiscalização).");
   // Campos ainda por preencher: textos entre colchetes, como "[CNPJ]" (só em texto, nunca em estrutura).
   const textos = [
     ...Object.values(d).filter((v): v is string => typeof v === "string"),
-    ...d.escopo,
+    ...sistemas.flatMap((i) => i.escopo),
     ...clausulas.flatMap((c) => c.blocos.flatMap((b) => (b.tipo === "p" ? [b.texto] : b.tipo === "lista" ? b.itens : b.linhas.flat()))),
   ].join("\n");
   const restantes = textos.match(/\[[^\[\]\d][^\[\]]{2,}\]/g);
   if (restantes?.length) avisos.push(`Há campos por preencher entre colchetes (${new Set(restantes).size}).`);
 
   return {
-    titulo: dev ? "CONTRATO DE DESENVOLVIMENTO LICENCIAMENTO E MANUTENÇÃO DE SISTEMA" : "CONTRATO DE LICENCIAMENTO DE USO E SUPORTE DE SISTEMA",
-    subtitulo: dev ? "Sistema de gestão de competições e federações" : `${produto}`,
-    abertura: dev
+    titulo: `${dev ? "CONTRATO DE DESENVOLVIMENTO LICENCIAMENTO E MANUTENÇÃO DE SISTEMA" : "CONTRATO DE LICENCIAMENTO DE USO E SUPORTE DE SISTEMA"}${multi ? "S" : ""}`,
+    subtitulo: dev && !multi ? "Sistema de gestão de competições e federações" : produto,
+    abertura: multi
+      ? `Pelo presente instrumento particular, as partes abaixo identificadas celebram contrato para ${dev ? "desenvolvimento, licenciamento, disponibilização e manutenção" : "licenciamento de uso e suporte"} dos sistemas ${produto}, destinados à operação da CONTRATANTE, conforme o escopo, os valores e as condições definidos neste documento.`
+      : dev
       ? "Pelo presente instrumento particular, as partes abaixo identificadas celebram contrato para desenvolvimento, disponibilização e manutenção de sistema de gestão destinado à operação da CONTRATANTE, conforme o escopo, os valores e as condições definidos neste documento."
       : `Pelo presente instrumento particular, as partes abaixo identificadas celebram contrato para licenciamento de uso e suporte do sistema ${produto}, destinado à operação da CONTRATANTE, conforme o escopo, os valores e as condições definidos neste documento.`,
     partes: [

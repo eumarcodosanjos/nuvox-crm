@@ -17,7 +17,7 @@ function bloco(b: Bloco): Content {
   const cab: TableCell[] = b.cabecalho.map((t) => ({ text: t, bold: true, fillColor: "#EDEDEA", fontSize: 8.5 }));
   const corpo: TableCell[][] = b.linhas.map((l) => l.map((t) => ({ text: t, fontSize: 8.5 })));
   return {
-    table: { headerRows: 1, widths: ["auto", "auto", "auto", "*"], body: [cab, ...corpo] },
+    table: { headerRows: 1, widths: b.cabecalho.map((_, i) => (i === b.cabecalho.length - 1 ? "*" : "auto")), body: [cab, ...corpo] },
     layout: { hLineColor: () => "#BDBDB8", vLineColor: () => "#BDBDB8", hLineWidth: () => 0.5, vLineWidth: () => 0.5 },
     margin: [0, 2, 0, 9],
   };

@@ -9,6 +9,8 @@ export interface ContratoResumo {
   leadId: number;
   negocioId: number | null;
   produtoId: number;
+  /** Todos os sistemas do contrato (o primeiro é o principal). */
+  produtos: { id: number; nome: string; cor: string }[];
   modelo: ChaveModelo;
   status: StatusContrato;
   valorImplantacao: number;
@@ -34,6 +36,7 @@ export interface EfeitosAssinatura {
   negocioFechado: boolean;
   licencaCriada: boolean;
   avisoAgendado: boolean;
+  sistemas: number;
 }
 
 export function useContratos() {
@@ -55,7 +58,7 @@ function useAtualizar() {
 export function useCriarContrato() {
   const atualizar = useAtualizar();
   return useMutation({
-    mutationFn: (corpo: { leadId: number; produtoId: number; dados?: Partial<DadosContrato> }) =>
+    mutationFn: (corpo: { leadId: number; produtoIds: number[]; dados?: Partial<DadosContrato> }) =>
       api<ContratoDetalhe>("contratos", { method: "POST", body: JSON.stringify(corpo) }),
     onSuccess: atualizar,
   });
