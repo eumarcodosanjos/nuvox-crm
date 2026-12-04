@@ -17,6 +17,7 @@ import type { ConversaWhatsapp, MensagemWhatsapp, StatusWhatsapp } from "../src/
 import { variavel } from "./config.js";
 import { consultar } from "./db.js";
 import { moverNegocio } from "./pipeline.js";
+import { aplicarLinks } from "./linksWhatsapp.js";
 import { atenderComIa, definirIa, iaLigada, iaTemChave, pausarIa } from "./atendenteIa.js";
 import { avisarNovaMensagem } from "./push.js";
 
@@ -907,7 +908,12 @@ async function atendimentoComIa(m: MensagemMeta, leadId: number | null) {
   const telefone = m.from;
   const resultado = await atenderComIa(
     { telefone, leadId, tipo: m.type ?? "desconhecido", texto: textoDe(m) ?? "" },
-    { texto: async (corpo) => salvarEnviada(await enviarParaMeta(telefone, { type: "text", text: { body: corpo, preview_url: false } }), leadId, telefone, "text", corpo).then(() => {}) },
+    {
+      texto: async (bruto) => {
+        const corpo = await aplicarLinks(bruto, telefone, leadId);
+        await salvarEnviada(await enviarParaMeta(telefone, { type: "text", text: { body: corpo, preview_url: false } }), leadId, telefone, "text", corpo);
+      },
+    },
   );
   if (resultado !== "desligada") console.log("[whatsapp] atendente IA:", resultado);
 }
@@ -979,9 +985,10 @@ export async function enviarTexto(telefone: string, corpo: unknown): Promise<Men
   if (texto.length > 4096) throw new ErroWhatsapp("Mensagem longa demais (máximo de 4.096 caracteres).", 400);
   const janela = await janelaDe(telefone);
   if (!janela.aberta) throw new ErroWhatsapp(MSG_JANELA, 409);
-  const wamid = await enviarParaMeta(telefone, { type: "text", text: { body: texto, preview_url: false } });
+  const corpoFinal = await aplicarLinks(texto, telefone, janela.leadId);
+  const wamid = await enviarParaMeta(telefone, { type: "text", text: { body: corpoFinal, preview_url: false } });
   await pausarIa(telefone, 12, "a equipe respondeu").catch(() => {});
-  return salvarEnviada(wamid, janela.leadId, telefone, "text", texto);
+  return salvarEnviada(wamid, janela.leadId, telefone, "text", corpoFinal);
 }
 
 /** Limites da Meta por formato (em bytes). */

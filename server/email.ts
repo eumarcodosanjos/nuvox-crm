@@ -12,6 +12,7 @@
  */
 import { AwsClient } from "aws4fetch";
 import { variavel } from "./config.js";
+import { registrarCliqueWhatsapp } from "./linksWhatsapp.js";
 import { consultar } from "./db.js";
 import { LOGOS_NUVOX } from "./logosNuvox.js";
 import { destaque, editorial, validarConteudo, type ConteudoModelo, type ModeloEmail } from "./emailModelos.js";
@@ -796,6 +797,7 @@ export async function registrarAbertura(req: Request) {
 
 export async function registrarClique(req: Request) {
   const p = new URL(req.url).searchParams;
+  if (p.has("w")) return registrarCliqueWhatsapp(req, p.get("w") ?? "");
   const token = p.get("r") ?? "";
   const url64 = p.get("d") ?? "";
   const sig = p.get("s") ?? "";

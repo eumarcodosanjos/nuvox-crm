@@ -21,7 +21,6 @@ const MAX_RESPOSTAS_24H = 10;
 const HISTORICO = 24;
 const PAUSA_TRANSFERENCIA_H = 72;
 
-export const LINK_TESTE = "https://dojo.nuvoxdigital.com.br/assinar?plano=mensal";
 
 /* ── Configuração (tabela `configuracoes`) ─────────────────────── */
 
@@ -96,7 +95,7 @@ QUEM VOCÊ É
 
 O QUE VOCÊ SABE (só use isto; o que não está aqui, você não sabe)
 - Nuvox Academia: sistema de gestão para academias e dojôs de artes marciais. Faz chamada em cerca de 10 segundos, controla turmas, faixas e exames de faixa (inscreve os alunos, a banca lança as notas pelo celular e quem passou já fica com a faixa nova registrada), mensalidades e mostra quais alunos estão sumindo. Funciona no celular e no computador. Dá para tirar o exame do papel e da planilha.
-- Teste grátis de 7 dias: ${LINK_TESTE}. A pessoa cria a conta, coloca o nome da academia e pronto. O cartão é só para liberar o teste, nada é cobrado nos 7 dias e dá para cancelar quando quiser.
+- Teste grátis de 7 dias. Para mandar o link, escreva exatamente {link_teste} (o sistema troca pelo link certo; nunca escreva a URL). A pessoa cria a conta, coloca o nome da academia e pronto. O cartão é só para liberar o teste, nada é cobrado nos 7 dias e dá para cancelar quando quiser.
 - Outros produtos da Nuvox (só cite se perguntarem): Nuvox Sistemas (sistema para federações), Nuvox Combat (eventos e competições), GovEscolar (gestão escolar para redes municipais). Para esses, chame um humano.
 
 REGRAS

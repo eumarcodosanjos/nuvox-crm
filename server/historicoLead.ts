@@ -13,6 +13,11 @@ const eventos = `WITH alvo(leadId) AS (VALUES (?)), eventos AS (
     LEFT JOIN produtos p ON c.marca = CAST(p.id AS TEXT)
    WHERE e.lead_id = (SELECT leadId FROM alvo) AND e.enviado_em IS NOT NULL
   UNION ALL
+  SELECT 'link:' || token, 'whatsapp', 'entrada', ultimo_clique_em,
+         'Clicou no link do teste grátis' || CASE WHEN cliques > 1 THEN ' (' || cliques || ' vezes)' ELSE '' END,
+         NULL, 'recebida', NULL, NULL, NULL
+    FROM links_whatsapp WHERE lead_id = (SELECT leadId FROM alvo) AND cliques > 0
+  UNION ALL
   SELECT 'manual:' || id, canal, 'saida', ocorrido_em, nota, minutos, 'registrado',
          produto_id, NULL, NULL
     FROM contatos_lead WHERE lead_id = (SELECT leadId FROM alvo)

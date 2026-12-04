@@ -455,3 +455,25 @@ export const contratosArquivos = sqliteTable(
   },
   (t) => [uniqueIndex("contratos_arquivos_contrato_idx").on(t.contrato_id)],
 );
+
+/**
+ * Link rastreável mandado por WhatsApp: um por telefone e destino. O cliente toca em
+ * /api/email/clique?w=<token>, o CRM conta o clique e redireciona para o destino.
+ */
+export const linksWhatsapp = sqliteTable(
+  "links_whatsapp",
+  {
+    token: text("token").primaryKey(),
+    lead_id: integer("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    telefone: text("telefone").notNull(),
+    destino: text("destino").notNull(),
+    criado_em: text("criado_em").notNull().default(agora),
+    cliques: integer("cliques").notNull().default(0),
+    primeiro_clique_em: text("primeiro_clique_em"),
+    ultimo_clique_em: text("ultimo_clique_em"),
+  },
+  (t) => [
+    uniqueIndex("links_whatsapp_telefone_destino_idx").on(t.telefone, t.destino),
+    index("links_whatsapp_lead_idx").on(t.lead_id),
+  ],
+);
