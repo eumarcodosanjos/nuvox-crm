@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, type ReactNode } from "react";
 import { NuvoxLogo } from "@/components/marca/NuvoxLogo";
+import { EVENTO_SESSAO } from "@/lib/api";
 
 const FLAG_REPARO = "nuvox-reparo-app";
 const LIMITE_MS = 8000;
@@ -17,6 +18,9 @@ async function repararApp() {
   window.location.reload();
 }
 
+/** Já abriu o app com sessão válida nesta aba. */
+let jaEntrou = false;
+
 export function LoginCRM({ children }: { children: ReactNode }) {
   const sessao = useQuery({
     queryKey: ["crm", "sessao"],
@@ -26,11 +30,18 @@ export function LoginCRM({ children }: { children: ReactNode }) {
       // Sem resposta em 8 s: não fica preso em "Verificando sessão…" para sempre.
       const resposta = await fetch("/api/auth/session", { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(LIMITE_MS) });
       if (resposta.type === "opaqueredirect") {
-        window.location.href = "/api/auth/login"; // sessão do Access vencida
+        // Sessão do Access vencida. Ao abrir o app: vai direto ao login. Com o app já em uso (a verificação
+        // roda de novo ao voltar para a aba): só avisa, sem tirar a pessoa da tela.
+        if (jaEntrou) {
+          window.dispatchEvent(new Event(EVENTO_SESSAO));
+          return true;
+        }
+        window.location.href = "/api/auth/login";
         return false;
       }
       if (resposta.status === 401) return false;
       if (resposta.status !== 204) throw new Error("Login indisponível.");
+      jaEntrou = true;
       return true;
     },
   });

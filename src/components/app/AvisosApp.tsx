@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useRegisterSW } from "virtual:pwa-register/react";
-import { WifiOff } from "lucide-react";
+import { LogIn, WifiOff } from "lucide-react";
 import { Icone } from "@/components/marca/Icone";
-import { EVENTO_CONEXAO } from "@/lib/api";
+import { EVENTO_CONEXAO, EVENTO_SESSAO } from "@/lib/api";
 
 const A_CADA = 2 * 60 * 1000;
 
@@ -46,9 +46,23 @@ export function AvisosApp() {
     };
   }, [versaoNova, updateServiceWorker]);
   const online = useOnline();
+  const sessaoVencida = useSessaoVencida();
 
   return (
     <div className="pointer-events-none fixed inset-x-4 bottom-4 z-40 flex flex-col items-end gap-2 lg:left-[236px]">
+      {sessaoVencida && (
+        <div role="alert" className="pointer-events-auto flex w-full max-w-md items-center justify-between gap-3 border-l-2 border-limao bg-superficie px-4 py-3 text-sm text-tatame">
+          <span>Sua sessão venceu. O que você escreveu continua na tela.</span>
+          <button
+            type="button"
+            onClick={() => (window.location.href = "/api/auth/login")}
+            className="flex min-h-11 shrink-0 items-center gap-2 border border-limao bg-limao px-3 text-[11px] font-semibold uppercase tracking-rotulo text-podio"
+          >
+            <Icone icone={LogIn} className="size-4" />
+            Entrar de novo
+          </button>
+        </div>
+      )}
       {!online && (
         <div role="status" className="pointer-events-auto flex w-full max-w-md items-center gap-3 border-l-2 border-alerta bg-superficie px-4 py-3 text-sm text-tatame">
           <Icone icone={WifiOff} className="size-4 shrink-0 text-alerta" />
@@ -77,4 +91,15 @@ function useOnline() {
     };
   }, []);
   return rede && servidor;
+}
+
+/** A sessão do Access venceu (vem do api()). Fica avisado até a pessoa entrar de novo. */
+function useSessaoVencida() {
+  const [vencida, setVencida] = useState(false);
+  useEffect(() => {
+    const aviso = () => setVencida(true);
+    window.addEventListener(EVENTO_SESSAO, aviso);
+    return () => window.removeEventListener(EVENTO_SESSAO, aviso);
+  }, []);
+  return vencida;
 }

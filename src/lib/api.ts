@@ -16,6 +16,9 @@ export const EVENTO_CONEXAO = "nuvox:conexao";
 const avisarConexao = (online: boolean) =>
   window.dispatchEvent(new CustomEvent<boolean>(EVENTO_CONEXAO, { detail: online }));
 
+/** Avisa a tela que a sessão do Cloudflare Access venceu (a tela mostra "Entrar de novo", sem tirar ninguém do lugar). */
+export const EVENTO_SESSAO = "nuvox:sessao";
+
 export async function api<T>(caminho: string, init?: RequestInit): Promise<T> {
   let resp: Response;
   try {
@@ -32,9 +35,9 @@ export async function api<T>(caminho: string, init?: RequestInit): Promise<T> {
   }
   avisarConexao(true);
   if (resp.type === "opaqueredirect") {
-    // Navegação real (fora do service worker) para o Access pedir o login de novo.
-    window.location.href = "/api/auth/login";
-    throw new ErroApi("Sessão expirada. Entrando de novo…", 401);
+    // Não tira a pessoa da tela (nem no meio de uma mensagem): só avisa. O botão "Entrar de novo" leva ao login.
+    window.dispatchEvent(new Event(EVENTO_SESSAO));
+    throw new ErroApi("Sessão vencida. Toque em “Entrar de novo”.", 401);
   }
   const corpo = (await resp.json().catch(() => null)) as (T & { erro?: string; campos?: Record<string, string> }) | null;
   if (!resp.ok) throw new ErroApi(corpo?.erro ?? `Erro ${resp.status}`, resp.status, corpo?.campos);
