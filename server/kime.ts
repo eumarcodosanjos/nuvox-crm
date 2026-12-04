@@ -51,6 +51,18 @@ export async function tratarKime(req: Request, rota: string): Promise<Response> 
   }
 
   if (!await autorizacaoServidor(segredo, token)) return erro("Acesso à integração não autorizado.", 401);
+  if (rota === "integracoes/kime/resumo" && req.method === "GET") {
+    const [resumo] = await consultar<{ negociosAbertos: number; leadsNovos: number; conversasSemResposta: number }>(
+      `SELECT
+        (SELECT count(*) FROM negocios WHERE etapa NOT IN ('fechado', 'perdido')) AS negociosAbertos,
+        (SELECT count(DISTINCT lead_id) FROM negocios WHERE etapa = 'novo') AS leadsNovos,
+        (SELECT count(*) FROM (
+          SELECT direcao, row_number() OVER (PARTITION BY telefone ORDER BY criado_em DESC, id DESC) AS posicao
+          FROM mensagens_whatsapp WHERE status <> 'falhou'
+        ) WHERE posicao = 1 AND direcao = 'entrada') AS conversasSemResposta`,
+    );
+    return json(resumo);
+  }
   if (rota === "integracoes/kime/negocios" && req.method === "GET") {
     const opcoes = await consultar("SELECT n.id, l.nome, l.organizacao, p.nome AS produto FROM negocios n JOIN leads l ON l.id=n.lead_id JOIN produtos p ON p.id=n.produto_id ORDER BY l.nome COLLATE NOCASE, n.id");
     return json({ opcoes });
