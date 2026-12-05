@@ -150,3 +150,17 @@ export function useEnviarModelo(telefone: string) {
     onSuccess: aoEnviar(qc, telefone),
   });
 }
+
+/** Contato compartilhado no WhatsApp vira lead (ou abre o lead que já tem esse telefone). */
+export function useContatoParaLead(telefone: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { mensagemId: number; indice: number }) =>
+      api<{ leadId: number; jaExistia: boolean; telefone: string | null }>(`whatsapp/conversas/${telefone}/contatos`, { method: "POST", body: JSON.stringify(v) }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["leads"] });
+      qc.invalidateQueries({ queryKey: ["pipeline"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+  });
+}

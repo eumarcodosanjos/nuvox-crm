@@ -54,6 +54,7 @@
  *   GET    /api/whatsapp/conversas/:telefone           mensagens da conversa
  *   POST   /api/whatsapp/conversas/:telefone/lidas     marca as recebidas como vistas
  *   POST   /api/whatsapp/conversas/:telefone/mensagens { texto } (só na janela de 24 h)
+ *   POST   /api/whatsapp/conversas/:telefone/contatos  { mensagemId, indice } vira lead (origem indicação)
  *   POST   /api/whatsapp/conversas/:telefone/midia     multipart: arquivo + legenda (só na janela de 24 h)
  *   GET    /api/whatsapp/modelos                       modelos aprovados que o CRM sabe enviar
  *   POST   /api/whatsapp/ia                            { ativo } liga/desliga o atendente com IA
@@ -180,6 +181,10 @@ export async function tratar(req: Request): Promise<Response> {
     }
     if (rota === "whatsapp/menu" && req.method === "POST") {
       return json(await whatsapp.definirMenu(await req.json().catch(() => null)));
+    }
+    const contatoWa = /^whatsapp\/conversas\/(\d{8,15})\/contatos$/.exec(rota);
+    if (contatoWa && req.method === "POST") {
+      return json(await whatsapp.contatoParaLead(contatoWa[1]!, await req.json().catch(() => null)));
     }
     const conversa = /^whatsapp\/conversas\/(\d{8,15})(?:\/(lidas|mensagens|midia|modelo))?$/.exec(rota);
     if (conversa) {

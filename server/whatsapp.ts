@@ -15,6 +15,7 @@
  */
 import type { ConversaWhatsapp, MensagemWhatsapp, StatusWhatsapp } from "../src/lib/tipos.js";
 import { variavel } from "./config.js";
+import { numeroWhatsapp } from "../src/lib/telefone.js";
 import { consultar } from "./db.js";
 import { moverNegocio } from "./pipeline.js";
 import { aplicarLinks } from "./linksWhatsapp.js";
@@ -615,6 +616,65 @@ async function leadDoTelefone(waId: string, nomePerfil?: string): Promise<number
     [nome, telefoneDoCrm(waId)],
   );
   return novo?.id ?? null;
+}
+
+/**
+ * Transforma um contato compartilhado no WhatsApp em lead (origem "indicação"). Se o telefone já é de um lead,
+ * devolve esse lead sem criar outro. Fica no mesmo produto de quem indicou, em "Novo".
+ */
+export async function contatoParaLead(telefone: string, corpo: unknown): Promise<{ leadId: number; jaExistia: boolean; telefone: string | null }> {
+  const c = (corpo ?? {}) as { mensagemId?: unknown; indice?: unknown };
+  const mensagemId = Number(c.mensagemId);
+  const indice = Number(c.indice);
+  if (!Number.isSafeInteger(mensagemId) || mensagemId < 1 || !Number.isSafeInteger(indice) || indice < 0) {
+    throw new ErroWhatsapp("Escolha o contato.", 400);
+  }
+  const [m] = await consultar<{ texto: string | null; lead_id: number | null; criado_em: string }>(
+    `SELECT texto, lead_id, criado_em FROM mensagens_whatsapp WHERE id = ? AND telefone = ? AND tipo = 'contacts'`,
+    [mensagemId, telefone],
+  );
+  const bloco = m?.texto?.split(/\n{2,}/)[indice];
+  if (!m || !bloco) throw new ErroWhatsapp("Contato não encontrado nesta mensagem.", 404);
+
+  const [nomeBruto, ...resto] = bloco.split("\n");
+  const telefones = resto.filter((l) => /^\+?[\d\s().-]{8,}$/.test(l));
+  const email = resto.find((l) => l.includes("@") && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(l))?.slice(0, 160) ?? null;
+  const empresa = resto.find((l) => !telefones.includes(l) && !l.includes("@"))?.slice(0, 160) ?? null;
+  const nome = (nomeBruto ?? "").trim().slice(0, 120);
+  if (nome.length < 2) throw new ErroWhatsapp("O contato veio sem nome.", 422);
+
+  // Mesmo telefone de algum lead: não duplica.
+  const chaves = telefones.map(chaveTelefone).filter((x): x is string => !!x);
+  if (chaves.length) {
+    const leads = await consultar<{ id: number; telefone: string }>(`SELECT id, telefone FROM leads WHERE telefone IS NOT NULL`);
+    const achado = leads.find((l) => chaves.includes(chaveTelefone(l.telefone) ?? ""));
+    if (achado) return { leadId: achado.id, jaExistia: true, telefone: achado.telefone };
+  }
+  if (email) {
+    const [porEmail] = await consultar<{ id: number; telefone: string | null }>(`SELECT id, telefone FROM leads WHERE lower(email) = lower(?) LIMIT 1`, [email]);
+    if (porEmail) return { leadId: porEmail.id, jaExistia: true, telefone: porEmail.telefone };
+  }
+  const numero = telefones.map((t) => numeroWhatsapp(t)).find(Boolean) ?? null;
+  const tel = numero ? telefoneDoCrm(numero) : (telefones[0]?.slice(0, 30) ?? null);
+
+  const [indicador] = m.lead_id
+    ? await consultar<{ nome: string; negocio_produto: number | null }>(
+        `SELECT l.nome, (SELECT produto_id FROM negocios WHERE lead_id = l.id ORDER BY created_at DESC, id DESC LIMIT 1) AS negocio_produto FROM leads l WHERE l.id = ?`,
+        [m.lead_id],
+      )
+    : [];
+  const dia = new Date(m.criado_em).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+  const obs = `Contato compartilhado pelo WhatsApp${indicador ? ` por ${indicador.nome}` : ""} em ${dia}.`;
+  const [lead] = await consultar<{ id: number }>(
+    `INSERT INTO leads (nome, organizacao, tipo, origem, telefone, email, observacoes)
+     VALUES (?, ?, 'outro', 'indicacao', ?, ?, ?) RETURNING id`,
+    [nome, empresa, tel, email, obs],
+  );
+  if (!lead) throw new ErroWhatsapp("Não consegui criar o lead.", 500);
+  if (indicador?.negocio_produto) {
+    await consultar(`INSERT INTO negocios (lead_id, produto_id, etapa) VALUES (?, ?, 'novo')`, [lead.id, indicador.negocio_produto]);
+  }
+  return { leadId: lead.id, jaExistia: false, telefone: tel };
 }
 
 /* ── Conversas (tela do CRM) ───────────────────────────────────── */

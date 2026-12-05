@@ -17,6 +17,7 @@ import {
   SendHorizontal,
   Trash2,
   TriangleAlert,
+  UserPlus,
   UserRound,
   Zap,
 } from "lucide-react";
@@ -34,6 +35,7 @@ import { AvisosCelular } from "@/components/whatsapp/AvisosCelular";
 import { LinkWhatsapp } from "@/components/whatsapp/LinkWhatsapp";
 import { useLead } from "@/hooks/useLeads";
 import {
+  useContatoParaLead,
   useConversas,
   useEnviarMensagem,
   useEnviarMidia,
@@ -580,7 +582,7 @@ function Balao({ mensagem: m }: { mensagem: MensagemWhatsapp }) {
       {m.temMidia
         ? m.texto && m.tipo !== "document" && <p className="mt-1 whitespace-pre-wrap break-words text-sm"><TextoComLinks texto={m.texto} /></p>
         : m.tipo === "contacts" && m.texto
-          ? <CartoesContato texto={m.texto} />
+          ? <CartoesContato texto={m.texto} mensagemId={m.id} />
           : <p className="whitespace-pre-wrap break-words text-sm"><TextoComLinks texto={conteudo(m.tipo, m.texto)} /></p>}
       <p className={cn("num mt-1 flex items-center justify-end gap-1 text-[10px]", minha ? "text-podio/60" : "text-apoio")}>
         {horario(m.criadoEm)}
@@ -614,10 +616,40 @@ function TextoComLinks({ texto }: { texto: string }) {
   );
 }
 
+/** Botão "Virar lead" do cartão de contato. */
+function VirarLead({ telefone, mensagemId, indice }: { telefone: string; mensagemId: number; indice: number }) {
+  const criar = useContatoParaLead(telefone);
+  if (criar.data) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 text-sm">
+        <span className="font-semibold">{criar.data.jaExistia ? "Já é lead." : "Lead criado!"}</span>
+        <Link to={`/leads?editar=${criar.data.leadId}`} className="flex min-h-11 items-center underline underline-offset-2">
+          Abrir lead
+        </Link>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <button
+        type="button"
+        disabled={criar.isPending}
+        onClick={() => criar.mutate({ mensagemId, indice })}
+        className="flex min-h-11 items-center gap-2 border border-current px-3 text-[11px] font-semibold uppercase tracking-rotulo disabled:opacity-40"
+      >
+        <Icone icone={UserPlus} className="size-4" />
+        {criar.isPending ? "Criando…" : "Virar lead"}
+      </button>
+      {criar.isError && <p role="alert" className="mt-1 text-xs text-alerta">{criar.error.message}</p>}
+    </div>
+  );
+}
+
 const ehTelefone = (l: string) => /^\+?[\d\s().-]{8,}$/.test(l);
 
 /** Contato compartilhado no WhatsApp: nome, telefones (abrir conversa ou ligar), e-mails e empresa. */
-function CartoesContato({ texto }: { texto: string }) {
+function CartoesContato({ texto, mensagemId }: { texto: string; mensagemId: number }) {
+  const { telefone } = useParams();
   return (
     <div className="flex min-w-56 flex-col gap-2">
       {texto.split(/\n{2,}/).map((bloco, i) => {
@@ -655,6 +687,7 @@ function CartoesContato({ texto }: { texto: string }) {
                 </div>
               );
             })}
+            <VirarLead telefone={telefone ?? ""} mensagemId={mensagemId} indice={i} />
           </div>
         );
       })}
