@@ -101,12 +101,44 @@ type MensagemMeta = {
   button?: { text?: string };
   interactive?: { button_reply?: { id?: string; title?: string }; list_reply?: { id?: string; title?: string } };
   reaction?: { emoji?: string };
-  location?: { name?: string; address?: string };
+  location?: { name?: string; address?: string; latitude?: number; longitude?: number };
+  contacts?: {
+    name?: { formatted_name?: string; first_name?: string; last_name?: string };
+    phones?: { phone?: string; wa_id?: string }[];
+    emails?: { email?: string }[];
+    org?: { company?: string };
+  }[];
+  order?: { text?: string; product_items?: unknown[] };
+  system?: { body?: string };
+  errors?: { title?: string; message?: string }[];
+  /** Quando a pessoa chegou por um anúncio "clique para o WhatsApp". */
+  referral?: { headline?: string; body?: string; source_url?: string };
 };
+
+/** Contatos compartilhados: um bloco por contato (nome, telefones, e-mails, empresa), separados por linha em branco. */
+function textoContatos(m: MensagemMeta): string {
+  return (m.contacts ?? [])
+    .map((c) => {
+      const nome = c.name?.formatted_name ?? [c.name?.first_name, c.name?.last_name].filter(Boolean).join(" ");
+      const telefones = (c.phones ?? []).map((t) => (t.phone ?? (t.wa_id ? `+${t.wa_id}` : "")).trim()).filter(Boolean);
+      const emails = (c.emails ?? []).map((e) => e.email?.trim()).filter(Boolean);
+      return [nome?.trim() || "Contato sem nome", ...telefones, ...emails, c.org?.company?.trim()].filter(Boolean).join("\n");
+    })
+    .join("\n\n");
+}
 
 /** Texto legível de qualquer tipo de mensagem (mídia ainda não é baixada: fica a legenda). */
 function textoDe(m: MensagemMeta): string | null {
-  const t =
+  const l = m.location;
+  const local = l
+    ? [
+        [l.name, l.address].filter(Boolean).join(" · "),
+        typeof l.latitude === "number" && typeof l.longitude === "number" ? `https://www.google.com/maps?q=${l.latitude},${l.longitude}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : "";
+  const principal =
     m.text?.body ??
     m.button?.text ??
     m.interactive?.button_reply?.title ??
@@ -116,7 +148,15 @@ function textoDe(m: MensagemMeta): string | null {
     m.document?.caption ??
     m.document?.filename ??
     m.reaction?.emoji ??
-    [m.location?.name, m.location?.address].filter(Boolean).join(" · ");
+    (m.type === "contacts" ? textoContatos(m) : null) ??
+    local;
+  const extra =
+    m.type === "order" ? (m.order?.text ?? `Pedido com ${m.order?.product_items?.length ?? 0} item(ns)`)
+    : m.type === "system" ? m.system?.body
+    : m.type === "unsupported" ? "Tipo de mensagem que o WhatsApp não entrega ao CRM (por exemplo enquete ou visualização única). Peça para a pessoa reenviar de outro jeito."
+    : null;
+  const anuncio = m.referral ? `Veio de um anúncio${m.referral.headline ? `: ${m.referral.headline}` : ""}${m.referral.source_url ? `\n${m.referral.source_url}` : ""}` : null;
+  const t = [principal || extra, anuncio].filter(Boolean).join("\n\n");
   return t ? t.slice(0, 4096) : null;
 }
 

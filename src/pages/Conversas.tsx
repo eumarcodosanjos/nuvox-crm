@@ -7,8 +7,10 @@ import {
   CheckCheck,
   Clock3,
   FileText,
+  MessageCircle,
   Mic,
   Paperclip,
+  Phone,
   Plus,
   QrCode,
   Search,
@@ -62,6 +64,9 @@ const ROTULO_TIPO: Record<string, string> = {
   location: "Localização",
   contacts: "Contato",
   reaction: "Reação",
+  order: "Pedido",
+  system: "Aviso",
+  unsupported: "Não suportado",
 };
 
 /** Texto da mensagem; mídia (ainda não baixada) aparece como "[Imagem] legenda". */
@@ -573,8 +578,10 @@ function Balao({ mensagem: m }: { mensagem: MensagemWhatsapp }) {
     >
       <MidiaWhatsapp mensagem={m} />
       {m.temMidia
-        ? m.texto && m.tipo !== "document" && <p className="mt-1 whitespace-pre-wrap break-words text-sm">{m.texto}</p>
-        : <p className="whitespace-pre-wrap break-words text-sm">{conteudo(m.tipo, m.texto)}</p>}
+        ? m.texto && m.tipo !== "document" && <p className="mt-1 whitespace-pre-wrap break-words text-sm"><TextoComLinks texto={m.texto} /></p>
+        : m.tipo === "contacts" && m.texto
+          ? <CartoesContato texto={m.texto} />
+          : <p className="whitespace-pre-wrap break-words text-sm"><TextoComLinks texto={conteudo(m.tipo, m.texto)} /></p>}
       <p className={cn("num mt-1 flex items-center justify-end gap-1 text-[10px]", minha ? "text-podio/60" : "text-apoio")}>
         {horario(m.criadoEm)}
         {minha && (
@@ -585,6 +592,72 @@ function Balao({ mensagem: m }: { mensagem: MensagemWhatsapp }) {
         )}
       </p>
       {m.erro && <p className="mt-1 text-[11px] text-alerta">{m.erro}</p>}
+    </div>
+  );
+}
+
+/** Links (http/https) dentro da mensagem ficam clicáveis. */
+function TextoComLinks({ texto }: { texto: string }) {
+  const partes = texto.split(/(https?:\/\/[^\s<]*[^\s<.,;:!?)\]'"])/g);
+  return (
+    <>
+      {partes.map((parte, i) =>
+        i % 2 === 1 ? (
+          <a key={i} href={parte} target="_blank" rel="noopener noreferrer" className="break-all underline underline-offset-2">
+            {parte}
+          </a>
+        ) : (
+          parte
+        ),
+      )}
+    </>
+  );
+}
+
+const ehTelefone = (l: string) => /^\+?[\d\s().-]{8,}$/.test(l);
+
+/** Contato compartilhado no WhatsApp: nome, telefones (abrir conversa ou ligar), e-mails e empresa. */
+function CartoesContato({ texto }: { texto: string }) {
+  return (
+    <div className="flex min-w-56 flex-col gap-2">
+      {texto.split(/\n{2,}/).map((bloco, i) => {
+        const [nome, ...resto] = bloco.split("\n");
+        const telefones = resto.filter(ehTelefone);
+        const emails = resto.filter((l) => l.includes("@"));
+        const outros = resto.filter((l) => !ehTelefone(l) && !l.includes("@"));
+        return (
+          <div key={i} className="flex flex-col gap-1.5 border-l-2 border-current/40 pl-3">
+            <p className="flex items-center gap-2 text-sm font-semibold">
+              <Icone icone={UserRound} className="size-4 shrink-0" />
+              {nome}
+            </p>
+            {outros.map((o) => (
+              <p key={o} className="text-xs opacity-75">{o}</p>
+            ))}
+            {emails.map((e) => (
+              <a key={e} href={`mailto:${e}`} className="break-all text-sm underline underline-offset-2">{e}</a>
+            ))}
+            {telefones.map((t) => {
+              const numero = numeroWhatsapp(t);
+              return (
+                <div key={t} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="num text-sm">{t}</span>
+                  {numero && (
+                    <Link to={`/conversas/${numero}`} className="flex min-h-11 items-center gap-1 text-sm font-semibold underline underline-offset-2">
+                      <Icone icone={MessageCircle} className="size-4" />
+                      Abrir conversa
+                    </Link>
+                  )}
+                  <a href={`tel:${t.replace(/[^\d+]/g, "")}`} className="flex min-h-11 items-center gap-1 text-sm underline underline-offset-2">
+                    <Icone icone={Phone} className="size-4" />
+                    Ligar
+                  </a>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })}
     </div>
   );
 }
