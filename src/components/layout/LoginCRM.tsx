@@ -4,6 +4,32 @@ import { NuvoxLogo } from "@/components/marca/NuvoxLogo";
 import { EVENTO_SESSAO } from "@/lib/api";
 
 const FLAG_REPARO = "nuvox-reparo-app";
+/** Marca que a pessoa clicou em "Sair": ao voltar para esta aba, mostra "Você saiu" em vez de ir sozinho ao login. */
+export const FLAG_SAIU = "nuvox-saiu";
+/** Última vez que a tela mandou a pessoa para o login (evita ciclo de recarregamentos). */
+const FLAG_LOGIN = "nuvox-ida-login";
+const ESPERA_LOGIN_MS = 60_000;
+
+const lerFlag = (chave: string) => {
+  try {
+    return sessionStorage.getItem(chave);
+  } catch {
+    return null;
+  }
+};
+const gravarFlag = (chave: string, valor: string | null) => {
+  try {
+    if (valor === null) sessionStorage.removeItem(chave);
+    else sessionStorage.setItem(chave, valor);
+  } catch {
+    /* sem sessionStorage */
+  }
+};
+function irParaLogin() {
+  gravarFlag(FLAG_SAIU, null);
+  gravarFlag(FLAG_LOGIN, String(Date.now()));
+  window.location.href = "/api/auth/login";
+}
 const LIMITE_MS = 8000;
 
 /** Tira o service worker e o cache do aplicativo e recarrega: resolve versão velha presa no aparelho. */
@@ -26,6 +52,8 @@ export function LoginCRM({ children }: { children: ReactNode }) {
     queryKey: ["crm", "sessao"],
     enabled: import.meta.env.PROD,
     retry: false,
+    // Verifica ao abrir e volta a verificar de vez em quando, mas não a cada foco da aba.
+    refetchOnWindowFocus: false,
     queryFn: async () => {
       // Sem resposta em 8 s: não fica preso em "Verificando sessão…" para sempre.
       const resposta = await fetch("/api/auth/session", { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(LIMITE_MS) });
@@ -36,12 +64,16 @@ export function LoginCRM({ children }: { children: ReactNode }) {
           window.dispatchEvent(new Event(EVENTO_SESSAO));
           return true;
         }
-        window.location.href = "/api/auth/login";
+        // Saiu de propósito, ou já foi ao login há pouco e voltou sem sessão: não repete sozinho (evita ciclo).
+        if (lerFlag(FLAG_SAIU) || Date.now() - Number(lerFlag(FLAG_LOGIN) ?? 0) < ESPERA_LOGIN_MS) return false;
+        irParaLogin();
         return false;
       }
       if (resposta.status === 401) return false;
       if (resposta.status !== 204) throw new Error("Login indisponível.");
       jaEntrou = true;
+      gravarFlag(FLAG_SAIU, null);
+      gravarFlag(FLAG_LOGIN, null);
       return true;
     },
   });
@@ -77,9 +109,12 @@ export function LoginCRM({ children }: { children: ReactNode }) {
           </>
         )}
         {sessao.data === false && (
-          <a className="bg-limao px-4 py-2 font-semibold text-podio" href="/api/auth/login">
-            Entrar com e-mail
-          </a>
+          <>
+            {lerFlag(FLAG_SAIU) && <p role="status">Você saiu do CRM.</p>}
+            <button type="button" className="min-h-11 bg-limao px-4 font-semibold text-podio" onClick={irParaLogin}>
+              Entrar com e-mail
+            </button>
+          </>
         )}
       </div>
     </main>

@@ -55,7 +55,14 @@ export function AvisosApp() {
           <span>Sua sessão venceu. O que você escreveu continua na tela.</span>
           <button
             type="button"
-            onClick={() => (window.location.href = "/api/auth/login")}
+            onClick={() => {
+              try {
+                sessionStorage.removeItem("nuvox-saiu");
+              } catch {
+                /* segue */
+              }
+              window.location.href = "/api/auth/login";
+            }}
             className="flex min-h-11 shrink-0 items-center gap-2 border border-limao bg-limao px-3 text-[11px] font-semibold uppercase tracking-rotulo text-podio"
           >
             <Icone icone={LogIn} className="size-4" />

@@ -79,7 +79,7 @@ function ConteudoMenu({ aoNavegar, naoLidas }: { aoNavegar?: () => void; naoLida
       <div className="flex items-center justify-between gap-2 border-t border-borda pt-3">
         <SeloCentral className="min-w-0" />
         {import.meta.env.PROD && (
-          <form action="/api/auth/logout" method="post">
+          <form action="/api/auth/logout" method="post" onSubmit={() => { try { sessionStorage.setItem("nuvox-saiu", "1"); } catch { /* segue */ } }}>
             <button className="min-h-11 px-1 text-sm text-apoio hover:text-tatame" type="submit">Sair</button>
           </form>
         )}
