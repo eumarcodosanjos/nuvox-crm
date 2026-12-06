@@ -32,7 +32,7 @@ const vazioManual = {
 };
 
 export default function Prospeccao() {
-  const [filtro, setFiltro] = useState<FiltroProspeccao>({ produto: "", uf: "", cidade: "", fonte: "", status: "pendente" });
+  const [filtro, setFiltro] = useState<FiltroProspeccao>({ produto: "", uf: "", cidade: "", fonte: "", status: "" });
   const [cidade, setCidade] = useState("");
   const [selecionados, setSelecionados] = useState<Set<number>>(new Set());
   const [aviso, setAviso] = useState<string | null>(null);
@@ -87,6 +87,9 @@ export default function Prospeccao() {
           Adicionar
         </Button>
       </CabecalhoPagina>
+      <p className="text-sm text-apoio">
+        O assistente já cria o lead ao enviar. Esta tela é o histórico: filtre, descarte o que não serve ou aprove o que ainda está na fila.
+      </p>
 
       <Filtros
         filtro={filtro}
@@ -347,7 +350,7 @@ function ImportarDialog({ aoFechar, aoAviso }: { aoFechar: () => void; aoAviso: 
     <Dialog open onOpenChange={(v) => !v && !importar.isPending && aoFechar()}>
       <DialogContent className="max-w-2xl">
         <DialogTitle>Importar lote</DialogTitle>
-        <DialogDescription>CSV (vírgula ou ponto-e-vírgula) ou JSON no formato do assistente. A mesma referência não duplica.</DialogDescription>
+        <DialogDescription>CSV ou JSON entram na fila da tela. O envio do assistente já aprova sozinho. A mesma referência não duplica.</DialogDescription>
         <div className="mt-4 flex flex-col gap-3">
           <label className="flex flex-col gap-1.5">
             <span className="rotulo">Arquivo CSV</span>

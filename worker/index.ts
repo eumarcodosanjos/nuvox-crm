@@ -73,6 +73,7 @@ export default {
     }
 
     // ── Prospecção: só o Service Token "Grok Bot Prospecção", e só nestas rotas ──
+    // PROSPECCAO_TOKEN_ID é o Client ID (common_name, termina em .access), não o UUID do token.
     // O AUD da aplicação "Nuvox CRM · Prospecção (Grok Bot)" não vale no resto do CRM.
     if (rota.startsWith("/api/prospeccao/")) {
       const acesso = await verificarAccess(request, env, typeof env.PROSPECCAO_AUD === "string" ? env.PROSPECCAO_AUD : "");

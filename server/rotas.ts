@@ -11,7 +11,7 @@
  *   GET    /api/dashboard/propostas-vencendo
  *   GET    /api/dashboard/tarefas-hoje
  *   GET    /api/dashboard/origem-leads?periodo=mes
- *   POST   /api/prospeccao/importar                    assistente: lote idempotente (Service Token da Prospecção)
+ *   POST   /api/prospeccao/importar                    assistente: aprova o lote (aprovar:false deixa na fila)
  *   GET    /api/prospectos                             fila da tela (login do CRM)
  *   POST   /api/prospectos                             importar CSV/JSON ou inclusão manual
  *   POST   /api/prospectos/aprovar                     { ids } cria/atualiza lead, negócio e tarefa
