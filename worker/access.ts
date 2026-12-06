@@ -10,7 +10,8 @@
  *   ALLOWED_EMAILS       e-mails de pessoas, separados por vírgula
  *   CENTRAL_TOKEN_ID     Client ID do Service Token "Central Nuvox" (o Client Secret fica só no Access e na Central)
  *   PROSPECCAO_AUD       AUD da aplicação "Nuvox CRM · Prospecção (Grok Bot)", só nas rotas /api/prospeccao/*
- *   PROSPECCAO_TOKEN_ID  Client ID do Service Token "Grok Bot Prospecção" (o Client Secret fica só no Access e no assistente)
+ *   PROSPECCAO_TOKEN_ID  Client ID do Service Token, igual ao common_name do JWT
+ *                        (ex.: 69f955e5444bea86708a574f356b6be5.access). Não é o UUID do token.
  */
 type Jwk = JsonWebKey & { kid?: string };
 type Resultado = { ok: true; email: string | null; servico: string | null } | { ok: false; status: number; motivo: string };

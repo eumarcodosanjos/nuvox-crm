@@ -406,7 +406,10 @@ export interface ResultadoProspecto {
 
 export interface ResultadoImportacao {
   recebidos: number;
+  /** Leads novos (envio que aprova) ou linhas novas na fila (`aprovar: false`). */
   criados: number;
+  /** Prospectos aprovados neste envio. 0 quando o lote fica na fila. */
+  aprovados: number;
   atualizados: number;
   inalterados: number;
   erros: number;

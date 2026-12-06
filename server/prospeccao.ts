@@ -1,10 +1,12 @@
 /**
- * Fila de prospecção.
+ * Prospecção.
  *
  * O assistente envia o lote em POST /api/prospeccao/importar (Service Token do Access,
- * conferido no Worker). A tela usa /api/prospectos, com o login normal do CRM.
- * Reenviar a mesma ref não duplica. Aprovar cria ou completa o lead (ref, telefone, e-mail),
- * o negócio na etapa Novo do produto e uma tarefa de primeiro contato.
+ * conferido no Worker). Por padrão cada item já é aprovado: lead, negócio na etapa Novo
+ * e tarefa de primeiro contato. `aprovar: false` no lote deixa na fila.
+ * Reenviar uma ref aprovada não cria outro negócio nem outra tarefa.
+ * Ref que ainda está pendente entra de novo e é aprovada.
+ * A tela usa /api/prospectos (sem aprovar sozinha): histórico para filtrar e descartar.
  */
 import { PRODUTOS_ALVO, TIPOS_LEAD } from "../db/schema.js";
 import { UFS } from "../src/lib/opcoes.js";
@@ -332,21 +334,45 @@ async function contarItens(n: number) {
   if ((r?.contagem ?? 0) > LIMITE) throw new ErroLimite("Limite de 200 prospectos por minuto. Tente no próximo minuto.");
 }
 
+/** Assistente aprova sozinho. `aprovar: false` no corpo deixa na fila. A tela não manda o flag. */
+function deveAprovar(corpo: unknown, externo: boolean) {
+  if (!corpo || typeof corpo !== "object" || Array.isArray(corpo)) return externo;
+  const flag = (corpo as { aprovar?: unknown }).aprovar;
+  if (flag === false) return false;
+  if (flag === true) return true;
+  return externo;
+}
+
+function resumoImportacao(recebidos: number, itens: ResultadoProspecto[], auto: boolean): ResultadoImportacao {
+  const criados = itens.filter((i) => i.status === "criado").length;
+  const atualizados = itens.filter((i) => i.status === "atualizado").length;
+  return {
+    recebidos,
+    criados,
+    aprovados: auto ? criados + atualizados : 0,
+    atualizados,
+    inalterados: itens.filter((i) => i.status === "ja_aprovado" || i.status === "descartado").length,
+    erros: itens.filter((i) => i.status === "erro").length,
+    itens,
+  };
+}
+
 export async function importar(corpo: unknown, opcoes?: { externo?: boolean }): Promise<ResultadoImportacao> {
   const lista = extrairItens(corpo);
   if (!lista.length) throw new ErroValidacao({ itens: "Envie pelo menos um prospecto." });
   if (lista.length > LIMITE) throw new ErroValidacao({ itens: "No máximo 200 prospectos por envio." });
   if (opcoes?.externo) await contarItens(lista.length);
+  const auto = deveAprovar(corpo, !!opcoes?.externo);
+  const leads = auto ? await carregarLeads() : [];
+  const produtoId = auto ? await mapaProdutos() : null;
   const itens: ResultadoProspecto[] = [];
-  for (const item of lista) itens.push(await salvarItem(item));
-  return {
-    recebidos: lista.length,
-    criados: itens.filter((i) => i.status === "criado").length,
-    atualizados: itens.filter((i) => i.status === "atualizado").length,
-    inalterados: itens.filter((i) => i.status === "ja_aprovado" || i.status === "descartado").length,
-    erros: itens.filter((i) => i.status === "erro").length,
-    itens,
-  };
+  for (const item of lista) {
+    const salvo = await salvarItem(item);
+    if (auto && salvo.id && (salvo.status === "criado" || salvo.status === "atualizado")) {
+      itens.push(await aprovarUm(salvo.id, leads, produtoId!));
+    } else itens.push(salvo);
+  }
+  return resumoImportacao(lista.length, itens, auto);
 }
 
 type LeadChave = {
