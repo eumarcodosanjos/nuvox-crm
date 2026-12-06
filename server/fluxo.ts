@@ -185,6 +185,7 @@ export async function excluirLead(id: number) {
   if ((await consultar(`SELECT 1 FROM contratos WHERE lead_id = ? LIMIT 1`, [id])).length) {
     throw new ErroFluxo("Esse lead tem contrato no CRM; não dá para excluir.", 409);
   }
+  await consultar(`UPDATE prospectos SET lead_id = NULL, negocio_id = NULL WHERE lead_id = ? OR negocio_id IN (SELECT id FROM negocios WHERE lead_id = ?)`, [id, id]);
   await consultar(`DELETE FROM tarefas WHERE lead_id = ? OR negocio_id IN (SELECT id FROM negocios WHERE lead_id = ?)`, [id, id]);
   await consultar(`DELETE FROM mensagens_whatsapp WHERE lead_id = ?`, [id]);
   await consultar(`DELETE FROM negocios WHERE lead_id = ?`, [id]); // propostas e reuniões vão junto (cascade)
@@ -260,7 +261,7 @@ export async function juntarLeads(manterId: number, corpo: unknown) {
   const [remover] = await consultar<Record<string, string | number | null>>(`SELECT * FROM leads WHERE id = ?`, [removerId]);
   if (!manter || !remover) throw new ErroFluxo("Lead não encontrado.", 404);
 
-  const completar = ["organizacao", "telefone", "email", "municipio", "uf", "cargo_contato", "rede_ensino", "qtd_escolas", "qtd_alunos", "temperatura"];
+  const completar = ["organizacao", "telefone", "email", "municipio", "uf", "cargo_contato", "rede_ensino", "qtd_escolas", "qtd_alunos", "temperatura", "instagram", "produto_alvo", "mensagem_sugerida"];
   const sets: string[] = [];
   const valores: (string | number | null)[] = [];
   for (const campo of completar) {
@@ -274,6 +275,7 @@ export async function juntarLeads(manterId: number, corpo: unknown) {
     valores.push([manter.observacoes, `— Juntado de "${remover.nome}" —\n${remover.observacoes}`].filter(Boolean).join("\n\n").slice(0, 20000));
   }
   if (sets.length) await consultar(`UPDATE leads SET ${sets.join(", ")} WHERE id = ?`, [...valores, manterId]);
+  await consultar(`UPDATE prospectos SET lead_id = ? WHERE lead_id = ?`, [manterId, removerId]);
 
   for (const tabela of ["negocios", "mensagens_whatsapp", "licencas", "contratos", "campanha_envios", "tarefas", "campanha_email_envios", "contatos_lead"]) {
     await consultar(`UPDATE ${tabela} SET lead_id = ? WHERE lead_id = ?`, [manterId, removerId]);
@@ -302,6 +304,7 @@ async function unificarNegocios(leadId: number) {
     const fica = lista.reduce((a, b) => ((PESO_ETAPA[b.etapa] ?? 0) > (PESO_ETAPA[a.etapa] ?? 0) ? b : a));
     for (const n of lista) {
       if (n.id === fica.id) continue;
+      await consultar(`UPDATE prospectos SET negocio_id = ? WHERE negocio_id = ?`, [fica.id, n.id]);
       for (const tabela of ["propostas", "tarefas", "reunioes_kime", "contratos"]) {
         await consultar(`UPDATE ${tabela} SET negocio_id = ? WHERE negocio_id = ?`, [fica.id, n.id]);
       }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Check, CheckCheck, MessageSquareReply, Plus, RotateCcw, Search, Send, TriangleAlert } from "lucide-react";
 import { CabecalhoPagina } from "@/components/app/CabecalhoPagina";
@@ -23,7 +23,7 @@ const dataCurta = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-d
 const pct = (parte: number, todo: number) => (todo ? `${Math.round((parte / todo) * 100)}%` : "—");
 const MAX = 200;
 
-type Inicial = { nome: string; leadIds: number[]; origemId: number };
+type Inicial = { nome: string; leadIds: number[]; origemId: number; origemProspeccao?: boolean };
 
 export default function Campanhas() {
   const { id } = useParams<{ id?: string }>();
@@ -31,7 +31,19 @@ export default function Campanhas() {
   const campanhaId = Number(id) || null;
   const [params, setParams] = useSearchParams();
   const email = params.get("canal") === "email";
+  const incluirBruto = params.get("incluir");
   const trocarCanal = (canal: "whatsapp" | "email") => setParams(canal === "email" ? { canal } : {}, { replace: true });
+  useEffect(() => {
+    const incluir = Number(incluirBruto);
+    if (!incluirBruto || email || campanhaId || !Number.isInteger(incluir) || incluir < 1) return;
+    setCriar({ nome: "Prospecção", leadIds: [incluir], origemId: 0, origemProspeccao: true });
+    setParams((p) => {
+      if (!p.get("incluir")) return p;
+      const n = new URLSearchParams(p);
+      n.delete("incluir");
+      return n;
+    }, { replace: true });
+  }, [incluirBruto, email, campanhaId, setParams]);
 
   return (
     <div className="flex flex-col gap-4 sm:gap-6">
@@ -547,12 +559,14 @@ function NovaCampanha({ inicial, aoFechar }: { inicial: Inicial | null; aoFechar
   return (
     <Dialog open onOpenChange={(v) => !v && !progresso && aoFechar()}>
       <DialogContent className="flex max-w-2xl flex-col overflow-hidden p-5 sm:p-6">
-        <DialogTitle>{inicial ? "Segundo contato" : "Nova campanha"}</DialogTitle>
+        <DialogTitle>{inicial?.origemProspeccao ? "Campanha da prospecção" : inicial ? "Segundo contato" : "Nova campanha"}</DialogTitle>
         <DialogDescription>
           {passo === 1
-            ? inicial
-              ? `${inicial.leadIds.length} leads que não responderam já estão escolhidos. Escolha o modelo (de preferência outro texto).`
-              : "Escolha o modelo aprovado pela Meta e de onde vem cada campo."
+            ? inicial?.origemProspeccao
+              ? "O lead aprovado já está escolhido. Escolha o modelo aprovado pela Meta."
+              : inicial
+                ? `${inicial.leadIds.length} leads que não responderam já estão escolhidos. Escolha o modelo (de preferência outro texto).`
+                : "Escolha o modelo aprovado pela Meta e de onde vem cada campo."
             : `Escolha quem recebe (até ${MAX}). Cada envio de modelo é cobrado pela Meta.`}
         </DialogDescription>
 

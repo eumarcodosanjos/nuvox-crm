@@ -12,6 +12,8 @@
  *   /api/email/descadastro     link assinado (HMAC) que vai nos e-mails
  *   /api/integracoes/kime/*    token HMAC da Kime
  * Rotas da Central (/api/integracoes/central/*): somente o Service Token "Central Nuvox".
+ * Rotas da Prospecção (/api/prospeccao/*): somente o Service Token "Grok Bot Prospecção"
+ *   (AUD próprio em PROSPECCAO_AUD, no mesmo esquema de vários AUDs do Access).
  * Porta interna da Central: a WorkerEntrypoint "CentralIntegracao" (RPC por service binding).
  */
 import { definirAmbiente } from "../server/config.js";
@@ -70,6 +72,18 @@ export default {
       return tratar(request);
     }
 
+    // ── Prospecção: só o Service Token "Grok Bot Prospecção", e só nestas rotas ──
+    // O AUD da aplicação "Nuvox CRM · Prospecção (Grok Bot)" não vale no resto do CRM.
+    if (rota.startsWith("/api/prospeccao/")) {
+      const acesso = await verificarAccess(request, env, typeof env.PROSPECCAO_AUD === "string" ? env.PROSPECCAO_AUD : "");
+      const idBot = typeof env.PROSPECCAO_TOKEN_ID === "string" ? env.PROSPECCAO_TOKEN_ID.trim() : "";
+      const idCentral = typeof env.CENTRAL_TOKEN_ID === "string" ? env.CENTRAL_TOKEN_ID.trim() : "";
+      if (!acesso.ok) return negar(acesso.status, acesso.motivo);
+      if (idBot && idCentral && idBot === idCentral) return negar(503, "PROSPECCAO_TOKEN_ID não pode ser o token da Central.");
+      if (!idBot || acesso.servico !== idBot) return negar(403, "Somente o token da Prospecção usa estas rotas.");
+      return tratar(request);
+    }
+
     if (publica(rota)) return tratar(request);
 
     // ── API privada ──
@@ -84,7 +98,7 @@ export default {
     if (rota === "/api/auth/logout") return Response.redirect(`${url.origin}/cdn-cgi/access/logout`, 302);
     const acesso = await verificarAccess(request, env);
     if (!acesso.ok) return negar(acesso.status, acesso.motivo);
-    if (!acesso.email) return negar(403, "Este acesso não pode usar o CRM."); // Service Token fora das rotas da Central
+    if (!acesso.email) return negar(403, "Este acesso não pode usar o CRM."); // Service Token fora da Central e da Prospecção
     if (!["GET", "HEAD"].includes(request.method) && request.headers.get("Origin") !== url.origin) {
       return negar(403, "Origem da solicitação inválida.");
     }

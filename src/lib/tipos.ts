@@ -355,3 +355,64 @@ export interface HistoricoLead {
     minutos: number | null;
   }[];
 }
+
+/* ── Prospecção ─────────────────────────────────────────────────── */
+
+export type ProdutoAlvo = "academia" | "combat" | "federacoes";
+export type StatusProspecto = "pendente" | "aprovado" | "descartado";
+
+export interface Prospecto {
+  id: number;
+  ref: string | null;
+  nome: string | null;
+  organizacao: string;
+  tipo: TipoLead;
+  produto: ProdutoAlvo;
+  cidade: string | null;
+  uf: string | null;
+  telefone: string | null;
+  email: string | null;
+  instagram: string | null;
+  site: string | null;
+  maps: string | null;
+  fonte: string | null;
+  evidencia: string | null;
+  temperatura: Temperatura | null;
+  mensagem: string | null;
+  status: StatusProspecto;
+  lead_id: number | null;
+  negocio_id: number | null;
+  criado_em: string;
+  duplicata: { lead_id: number; nome: string; por: "ref" | "telefone" | "email" } | null;
+}
+
+export interface ListaProspeccao {
+  itens: Prospecto[];
+  fontes: string[];
+  totais: { pendente: number; aprovado: number; descartado: number };
+}
+
+export interface ResultadoProspecto {
+  id?: number;
+  ref?: string | null;
+  status: "criado" | "atualizado" | "ja_aprovado" | "descartado" | "erro";
+  lead_id?: number | null;
+  negocio_id?: number | null;
+  tarefa_id?: number | null;
+  duplicata?: "ref" | "telefone" | "email" | null;
+  erro?: string;
+  erros?: Record<string, string>;
+}
+
+export interface ResultadoImportacao {
+  recebidos: number;
+  criados: number;
+  atualizados: number;
+  inalterados: number;
+  erros: number;
+  itens: ResultadoProspecto[];
+}
+
+export interface ResultadoLote {
+  resultados: ResultadoProspecto[];
+}
