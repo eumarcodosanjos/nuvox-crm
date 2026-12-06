@@ -17,6 +17,9 @@ const agora = sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`;
 const id = () => integer("id").primaryKey({ autoIncrement: true });
 const lista = (valores: readonly string[]) => sql.raw(valores.map((v) => `'${v}'`).join(", "));
 
+export const PRODUTOS_ALVO = ["academia", "combat", "federacoes"] as const;
+export const STATUS_PROSPECTO = ["pendente", "aprovado", "descartado"] as const;
+
 export const TIPOS_LEAD = [
   "federacao",
   "academia",
@@ -89,6 +92,12 @@ export const leads = sqliteTable(
     fonte: text("fonte"),
     /** Consentimento para marketing: 1 sim, 0 não (fica fora das campanhas), null não informado. */
     aceita_marketing: integer("aceita_marketing"),
+    /** URL ou @ do Instagram. Cidade e UF da prospecção usam municipio e uf. */
+    instagram: text("instagram"),
+    /** academia | combat | federacoes — produto sugerido na prospecção (validado no servidor). */
+    produto_alvo: text("produto_alvo"),
+    /** Primeira mensagem sugerida na prospecção. */
+    mensagem_sugerida: text("mensagem_sugerida"),
     created_at: text("created_at").notNull().default(agora),
   },
   (t) => [
@@ -475,5 +484,47 @@ export const linksWhatsapp = sqliteTable(
   (t) => [
     uniqueIndex("links_whatsapp_telefone_destino_idx").on(t.telefone, t.destino),
     index("links_whatsapp_lead_idx").on(t.lead_id),
+  ],
+);
+
+/**
+ * Fila de prospecção. O lead só nasce na aprovação (idempotente por ref_externa, telefone e e-mail).
+ * Cidade fica aqui; no lead ela vai para `municipio` (coluna que já existia).
+ */
+export const prospectos = sqliteTable(
+  "prospectos",
+  {
+    id: id(),
+    ref_externa: text("ref_externa"),
+    nome: text("nome"),
+    organizacao: text("organizacao").notNull(),
+    tipo: text("tipo", { enum: TIPOS_LEAD }).notNull().default("academia"),
+    produto: text("produto", { enum: PRODUTOS_ALVO }).notNull(),
+    cidade: text("cidade"),
+    uf: text("uf"),
+    telefone: text("telefone"),
+    email: text("email"),
+    instagram: text("instagram"),
+    site: text("site"),
+    maps_url: text("maps_url"),
+    fonte: text("fonte"),
+    evidencia: text("evidencia"),
+    temperatura: text("temperatura"),
+    mensagem: text("mensagem"),
+    status: text("status", { enum: STATUS_PROSPECTO }).notNull().default("pendente"),
+    lead_id: integer("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    negocio_id: integer("negocio_id").references(() => negocios.id, { onDelete: "set null" }),
+    criado_em: text("criado_em").notNull().default(agora),
+    atualizado_em: text("atualizado_em").notNull().default(agora),
+  },
+  (t) => [
+    check("prospectos_tipo_check", sql`${t.tipo} IN (${lista(TIPOS_LEAD)})`),
+    check("prospectos_produto_check", sql`${t.produto} IN (${lista(PRODUTOS_ALVO)})`),
+    check("prospectos_status_check", sql`${t.status} IN (${lista(STATUS_PROSPECTO)})`),
+    check("prospectos_uf_check", sql`${t.uf} IS NULL OR (length(${t.uf}) = 2 AND ${t.uf} = upper(${t.uf}))`),
+    check("prospectos_temperatura_check", sql`${t.temperatura} IS NULL OR ${t.temperatura} IN ('quente', 'morno', 'frio')`),
+    uniqueIndex("prospectos_ref_externa_idx").on(t.ref_externa),
+    index("prospectos_status_idx").on(t.status, t.produto),
+    index("prospectos_uf_idx").on(t.uf, t.cidade),
   ],
 );

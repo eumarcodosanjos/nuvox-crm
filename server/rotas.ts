@@ -11,6 +11,12 @@
  *   GET    /api/dashboard/propostas-vencendo
  *   GET    /api/dashboard/tarefas-hoje
  *   GET    /api/dashboard/origem-leads?periodo=mes
+ *   POST   /api/prospeccao/importar                    assistente: lote idempotente (Service Token da Prospecção)
+ *   GET    /api/prospectos                             fila da tela (login do CRM)
+ *   POST   /api/prospectos                             importar CSV/JSON ou inclusão manual
+ *   POST   /api/prospectos/aprovar                     { ids } cria/atualiza lead, negócio e tarefa
+ *   POST   /api/prospectos/descartar                   { ids }
+ *   PATCH  /api/prospectos/:id                         edita (aprovado: só a mensagem)
  *   POST   /api/integracoes/central/leads              Central Nuvox: lead (idempotente pela ref)
  *   POST   /api/integracoes/central/tarefas            Central Nuvox: tarefa (idempotente pela ref)
  *   GET    /api/integracoes/central/resumo             Central Nuvox: números do mês
@@ -75,6 +81,7 @@ import * as whatsapp from "./whatsapp.js";
 import * as email from "./email.js";
 import * as publico from "./publico.js";
 import * as central from "./central.js";
+import * as prospeccao from "./prospeccao.js";
 import * as contratos from "./contratos.js";
 import * as propostas from "./propostas.js";
 import { conversar as conversarContrato } from "./assistente.js";
@@ -119,6 +126,16 @@ export async function tratar(req: Request): Promise<Response> {
     if (rota === "integracoes/central/resumo" && req.method === "GET") return json(await central.resumo());
     if (rota === "integracoes/central/refs" && req.method === "GET") return json({ refs: await central.listarRefs() });
     if (rota === "integracoes/central/ciclo" && req.method === "POST") return json(await central.registrarCiclo(await req.json().catch(() => null)));
+    // Assistente (o Worker já conferiu o Service Token da Prospecção).
+    if (rota === "prospeccao/importar" && req.method === "POST") {
+      return json(await prospeccao.importar(await req.json().catch(() => null), { externo: true }));
+    }
+    if (rota === "prospectos" && req.method === "GET") return json(await prospeccao.listar(url));
+    if (rota === "prospectos" && req.method === "POST") return json(await prospeccao.importar(await req.json().catch(() => null)));
+    if (rota === "prospectos/aprovar" && req.method === "POST") return json(await prospeccao.aprovar(await req.json().catch(() => null)));
+    if (rota === "prospectos/descartar" && req.method === "POST") return json(await prospeccao.descartar(await req.json().catch(() => null)));
+    const prospecto = /^prospectos\/(\d+)$/.exec(rota);
+    if (prospecto && req.method === "PATCH") return json(await prospeccao.atualizar(Number(prospecto[1]), await req.json().catch(() => null)));
     // Selo da Central no CRM (rota privada comum, com o login de quem usa o CRM).
     if (rota === "central/status" && req.method === "GET") return json({ ultimoCiclo: await central.ultimoCiclo() });
     if (rota === "whatsapp/webhook") {
@@ -372,6 +389,7 @@ export async function tratar(req: Request): Promise<Response> {
     if (e instanceof fluxo.ErroFluxo) return erro(e.message, e.status);
     if (e instanceof email.ErroEmail) return erro(e.message, e.status);
     if (e instanceof central.ErroLimite) return erro(e.message, 429);
+    if (e instanceof prospeccao.ErroProspeccao) return erro(e.message, e.status);
     console.error(`[api] ${req.method} /${rota}`, e);
     const msg = e instanceof ErroBanco ? e.message : "Erro interno. Tente de novo em instantes.";
     return erro(msg, 500);

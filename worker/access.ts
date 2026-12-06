@@ -9,6 +9,8 @@
  *   ACCESS_AUD           AUD das aplicações do CRM no Access (mais de uma: separe por vírgula)
  *   ALLOWED_EMAILS       e-mails de pessoas, separados por vírgula
  *   CENTRAL_TOKEN_ID     Client ID do Service Token "Central Nuvox" (o Client Secret fica só no Access e na Central)
+ *   PROSPECCAO_AUD       AUD da aplicação "Nuvox CRM · Prospecção (Grok Bot)", só nas rotas /api/prospeccao/*
+ *   PROSPECCAO_TOKEN_ID  Client ID do Service Token "Grok Bot Prospecção" (o Client Secret fica só no Access e no assistente)
  */
 type Jwk = JsonWebKey & { kid?: string };
 type Resultado = { ok: true; email: string | null; servico: string | null } | { ok: false; status: number; motivo: string };
@@ -47,11 +49,25 @@ export function accessConfigurado(env: Record<string, unknown>) {
   return !!dominio(env.ACCESS_TEAM_DOMAIN) && typeof env.ACCESS_AUD === "string" && !!env.ACCESS_AUD.trim();
 }
 
-/** Confere o token do Access. Devolve o e-mail (pessoa) ou o Client ID (Service Token). */
-export async function verificarAccess(req: Request, env: Record<string, unknown>): Promise<Resultado> {
+/** ACCESS_AUD (vírgulas) mais um extra da rota, no mesmo formato. */
+function audsPermitidos(env: Record<string, unknown>, extra?: string): string[] {
+  return [env.ACCESS_AUD, extra]
+    .flatMap((v) => (typeof v === "string" ? v.split(",") : []))
+    .map((a) => a.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Confere o token do Access. Devolve o e-mail (pessoa) ou o Client ID (Service Token).
+ * `audExtra` entra na lista como o ACCESS_AUD: várias audiências separadas por vírgula.
+ * A Prospecção passa o AUD da aplicação dela; o restante do CRM não aceita esse AUD.
+ */
+export async function verificarAccess(req: Request, env: Record<string, unknown>, audExtra?: string): Promise<Resultado> {
   const time = dominio(env.ACCESS_TEAM_DOMAIN);
-  const audsPermitidos = (typeof env.ACCESS_AUD === "string" ? env.ACCESS_AUD : "").split(",").map((a) => a.trim()).filter(Boolean);
-  if (!time || !audsPermitidos.length) return { ok: false, status: 503, motivo: "Login (Cloudflare Access) ainda não configurado." };
+  const permitidos = audsPermitidos(env, audExtra);
+  if (!time || !(typeof env.ACCESS_AUD === "string" && env.ACCESS_AUD.trim())) {
+    return { ok: false, status: 503, motivo: "Login (Cloudflare Access) ainda não configurado." };
+  }
 
   const token = req.headers.get("Cf-Access-Jwt-Assertion");
   if (!token) return { ok: false, status: 401, motivo: "Faça login pelo Cloudflare Access." };
@@ -78,7 +94,7 @@ export async function verificarAccess(req: Request, env: Record<string, unknown>
 
   const agora = Math.floor(Date.now() / 1000);
   const auds = Array.isArray(dados.aud) ? dados.aud : [dados.aud];
-  if (!auds.some((a) => typeof a === "string" && audsPermitidos.includes(a))) return { ok: false, status: 403, motivo: "Token de outra aplicação." };
+  if (!auds.some((a) => typeof a === "string" && permitidos.includes(a))) return { ok: false, status: 403, motivo: "Token de outra aplicação." };
   if (dados.iss !== time) return { ok: false, status: 403, motivo: "Emissor inválido." };
   if (typeof dados.exp !== "number" || dados.exp < agora) return { ok: false, status: 401, motivo: "Sessão expirada." };
   if (typeof dados.nbf === "number" && dados.nbf > agora + 60) return { ok: false, status: 401, motivo: "Token ainda não válido." };
