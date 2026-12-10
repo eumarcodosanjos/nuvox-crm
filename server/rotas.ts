@@ -391,6 +391,8 @@ export async function tratar(req: Request): Promise<Response> {
     if (e instanceof central.ErroLimite) return erro(e.message, 429);
     if (e instanceof prospeccao.ErroProspeccao) return erro(e.message, e.status);
     console.error(`[api] ${req.method} /${rota}`, e);
+    if (/row read limit|free tier/i.test(String((e as Error)?.message ?? e)))
+      return erro("O banco (D1) atingiu o limite diário de leituras do plano grátis. Volta sozinho às 21h (Brasília) ou ao migrar para o plano pago.", 503);
     const msg = e instanceof ErroBanco ? e.message : "Erro interno. Tente de novo em instantes.";
     return erro(msg, 500);
   }

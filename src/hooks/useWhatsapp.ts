@@ -2,12 +2,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ErroApi } from "@/lib/api";
 import type { ConversaWhatsapp, MensagemWhatsapp, ModeloWhatsapp } from "@/lib/tipos";
 
-/** Lista de conversas; atualiza sozinha a cada 15 s (a Meta avisa o servidor, a tela pergunta). */
+/** Lista de conversas; atualiza a cada 60 s (cada consulta lê todas as mensagens; o plano grátis do D1 tem limite diário de leituras). */
 export function useConversas() {
   return useQuery({
     queryKey: ["whatsapp", "conversas"],
     queryFn: () => api<ConversaWhatsapp[]>("whatsapp/conversas"),
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
   });
 }
 
@@ -15,17 +15,17 @@ export function useNaoLidasWhatsapp() {
   return useQuery({
     queryKey: ["whatsapp", "nao-lidas"],
     queryFn: () => api<{ total: number }>("whatsapp/nao-lidas"),
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
   });
 }
 
-/** Mensagens de uma conversa aberta; atualiza a cada 5 s. */
+/** Mensagens de uma conversa aberta; atualiza a cada 10 s. */
 export function useMensagens(telefone: string | null) {
   return useQuery({
     queryKey: ["whatsapp", "mensagens", telefone],
     queryFn: () => api<MensagemWhatsapp[]>(`whatsapp/conversas/${telefone}`),
     enabled: telefone != null,
-    refetchInterval: 5_000,
+    refetchInterval: 10_000,
   });
 }
 
