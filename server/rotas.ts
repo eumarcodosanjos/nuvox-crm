@@ -171,6 +171,7 @@ export async function tratar(req: Request): Promise<Response> {
       if (campEmail[2] === "enviar" && req.method === "POST") return json(await email.enviarLote(id));
       if (campEmail[2] === "reenviar-falhas" && req.method === "POST") return json(await email.reenviarFalhas(id));
     }
+    if (rota === "whatsapp/pulso" && req.method === "GET") return json(await whatsapp.pulsoMensagens());
     if (rota === "whatsapp/nao-lidas" && req.method === "GET") {
       return json({ total: await whatsapp.contarNaoLidas() });
     }

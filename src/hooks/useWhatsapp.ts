@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ErroApi } from "@/lib/api";
 import type { ConversaWhatsapp, MensagemWhatsapp, ModeloWhatsapp } from "@/lib/tipos";
@@ -7,7 +8,7 @@ export function useConversas() {
   return useQuery({
     queryKey: ["whatsapp", "conversas"],
     queryFn: () => api<ConversaWhatsapp[]>("whatsapp/conversas"),
-    refetchInterval: 60_000,
+    refetchInterval: 5 * 60_000,
   });
 }
 
@@ -15,7 +16,7 @@ export function useNaoLidasWhatsapp() {
   return useQuery({
     queryKey: ["whatsapp", "nao-lidas"],
     queryFn: () => api<{ total: number }>("whatsapp/nao-lidas"),
-    refetchInterval: 60_000,
+    refetchInterval: 5 * 60_000,
   });
 }
 
@@ -25,7 +26,7 @@ export function useMensagens(telefone: string | null) {
     queryKey: ["whatsapp", "mensagens", telefone],
     queryFn: () => api<MensagemWhatsapp[]>(`whatsapp/conversas/${telefone}`),
     enabled: telefone != null,
-    refetchInterval: 10_000,
+    refetchInterval: 5 * 60_000,
   });
 }
 
@@ -163,4 +164,27 @@ export function useContatoParaLead(telefone: string) {
       qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
+}
+
+/**
+ * Pergunta a cada 5 s qual é a última mensagem (1 leitura no banco) e só recarrega
+ * lista, contador e conversa aberta quando chegou ou saiu algo. Montado uma vez, no menu.
+ */
+export function usePulsoWhatsapp() {
+  const qc = useQueryClient();
+  const ultimo = useRef<number | null>(null);
+  const { data } = useQuery({
+    queryKey: ["whatsapp", "pulso"],
+    queryFn: () => api<{ id: number }>("whatsapp/pulso"),
+    refetchInterval: 5_000,
+  });
+  useEffect(() => {
+    if (data == null) return;
+    if (ultimo.current != null && ultimo.current !== data.id) {
+      void qc.invalidateQueries({ queryKey: ["whatsapp", "conversas"] });
+      void qc.invalidateQueries({ queryKey: ["whatsapp", "nao-lidas"] });
+      void qc.invalidateQueries({ queryKey: ["whatsapp", "mensagens"] });
+    }
+    ultimo.current = data.id;
+  }, [data, qc]);
 }

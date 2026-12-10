@@ -21,7 +21,7 @@ import { InstalarApp } from "@/components/app/InstalarApp";
 import { Icone } from "@/components/marca/Icone";
 import { NuvoxLogo } from "@/components/marca/NuvoxLogo";
 import { SeloCentral } from "./SeloCentral";
-import { useNaoLidasWhatsapp } from "@/hooks/useWhatsapp";
+import { useNaoLidasWhatsapp, usePulsoWhatsapp } from "@/hooks/useWhatsapp";
 import { cn } from "@/lib/utils";
 
 export const ITENS_MENU: { rota: string; rotulo: string; icone: LucideIcon }[] = [
@@ -91,6 +91,7 @@ function ConteudoMenu({ aoNavegar, naoLidas }: { aoNavegar?: () => void; naoLida
 }
 
 export function SidebarNav() {
+  usePulsoWhatsapp();
   const { data } = useNaoLidasWhatsapp();
   const naoLidas = data?.total ?? 0;
   const [aberto, setAberto] = useState(false);

@@ -1222,3 +1222,9 @@ export async function enviarModelo(telefone: string, corpo: unknown): Promise<Me
 
 /** Telefone da rota: só dígitos, 8 a 15 (formato da Meta). */
 export const telefoneValido = (t: string) => /^\d{8,15}$/.test(t);
+
+/** Id da última mensagem: 1 leitura. A tela pergunta isto a cada poucos segundos e só recarrega as listas quando muda. */
+export async function pulsoMensagens(): Promise<{ id: number }> {
+  const [l] = await consultar<{ id: number | null }>("SELECT max(id) AS id FROM mensagens_whatsapp");
+  return { id: Number(l?.id) || 0 };
+}
