@@ -1,4 +1,4 @@
-import { Smartphone } from "lucide-react";
+import { MessageCircle } from "lucide-react";
 import { Icone } from "@/components/marca/Icone";
 import {
   DropdownMenu,
@@ -15,8 +15,8 @@ function abrir(telefone: string | null, texto?: string) {
 }
 
 /**
- * Abre o WhatsApp em que a pessoa já está logada (o dela, não o da Nuvox).
- * A conversa da empresa continua no outro botão. O card do pipeline não se move.
+ * No card do pipeline: abre o WhatsApp particular, com um oi ou em branco.
+ * Responder pela conta da Nuvox fica em Conversas. O card não se move.
  */
 export function BotaoWhatsappPessoal({ nome, telefone }: { nome: string; telefone: string | null }) {
   if (!linkWhatsappPessoal(telefone)) return null;
@@ -24,14 +24,14 @@ export function BotaoWhatsappPessoal({ nome, telefone }: { nome: string; telefon
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={`Meu WhatsApp com ${nome}`}
-        title="Meu WhatsApp"
-        className="inline-flex min-h-11 min-w-11 items-center justify-center text-apoio outline-none hover:text-tatame focus-visible:ring-2 focus-visible:ring-limao"
+        aria-label={`WhatsApp com ${nome}`}
+        title="WhatsApp"
+        className="inline-flex min-h-11 min-w-11 items-center justify-center text-limao outline-none hover:text-tatame focus-visible:ring-2 focus-visible:ring-limao"
       >
-        <Icone icone={Smartphone} className="size-[18px]" />
+        <Icone icone={MessageCircle} className="size-[18px]" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="z-[80] w-72">
-        <DropdownMenuLabel>Meu WhatsApp</DropdownMenuLabel>
+        <DropdownMenuLabel>WhatsApp</DropdownMenuLabel>
         <DropdownMenuItem onSelect={() => abrir(telefone, oi)}>
           <span className="min-w-0">
             <span className="block text-sm text-tatame">Como estão as coisas?</span>
