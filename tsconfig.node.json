@@ -14,5 +14,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["vite.config.ts", "drizzle.config.ts", "worker", "server", "db", "src/lib/negocio.ts", "src/lib/tipos.ts", "src/lib/opcoes.ts"]
+  "include": ["vite.config.ts", "drizzle.config.ts", "worker", "server", "db", "test", "src/lib/negocio.ts", "src/lib/modalidade.ts", "src/lib/formato.ts", "src/lib/tipos.ts", "src/lib/opcoes.ts"]
 }

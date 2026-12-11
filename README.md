@@ -120,7 +120,7 @@ npx wrangler d1 migrations apply nuvox-crm --remote
 - **Pipeline (kanban):** colunas Novo → Fechado no mês. Arraste os cards (mouse, toque ou teclado:
   espaço pega, ←/→ trocam de coluna, ↓ marca como perdido) ou use o menu ⋯ "Mover para".
   Entrar em Fechado grava `fechado_em` e aceita as propostas abertas; Perdido limpa a data e recusa as propostas.
-- **Leads:** tela `/leads` com busca e filtro por produto. "Novo lead" (`/leads?novo=1`) cria o lead e o negócio no
+- **Leads:** tela `/leads` com busca e filtros de produto e modalidade. A modalidade não é uma coluna: é lida do nome, da organização e das observações (`src/lib/modalidade.ts`) e também filtra quem recebe a campanha de WhatsApp. "Novo lead" (`/leads?novo=1`) cria o lead e o negócio no
   Pipeline de uma vez; ao escolher GovEscolar aparecem município, UF, cargo, rede de ensino e nº de escolas/alunos.
   A API valida tudo e devolve erros por campo (422).
 - **Cores dos produtos:** Federações `#3AA0FF` (azul), Combat `#FF5CC8` (rosa), Academia `#20D6A4` (verde-água), GovEscolar `#FFB020` (âmbar),

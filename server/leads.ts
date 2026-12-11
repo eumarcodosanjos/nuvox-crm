@@ -1,6 +1,7 @@
 /**
  * Leads: listar, cadastrar (o cadastro já cria o negócio no Pipeline), abrir e editar.
  */
+import { modalidadeDoLead } from "../src/lib/modalidade.js";
 import { valorNegocio } from "../src/lib/negocio.js";
 import { CARGOS_OPCOES, ORIGENS_OPCOES, REDES_OPCOES, TIPOS, UFS } from "../src/lib/opcoes.js";
 import type { Etapa, LeadDetalhe, LeadEdicao, LeadLista, NegocioLead, NomeProduto, NovoLead } from "../src/lib/tipos.js";
@@ -18,6 +19,7 @@ export async function listarLeads(): Promise<LeadLista[]> {
     email: string | null;
     municipio: string | null;
     uf: string | null;
+    observacoes: string | null;
     created_at: string;
     conversa: string | null;
     negocio_id: number | null;
@@ -33,7 +35,7 @@ export async function listarLeads(): Promise<LeadLista[]> {
        SELECT n.*, ROW_NUMBER() OVER (PARTITION BY lead_id, produto_id ORDER BY created_at DESC, id DESC) AS posicao
          FROM negocios n
      )
-     SELECT l.id, l.nome, l.organizacao, l.tipo, l.origem, l.telefone, l.email, l.municipio, l.uf, l.created_at,
+     SELECT l.id, l.nome, l.organizacao, l.tipo, l.origem, l.telefone, l.email, l.municipio, l.uf, l.observacoes, l.created_at,
             (SELECT telefone FROM mensagens_whatsapp WHERE lead_id = l.id ORDER BY criado_em DESC, id DESC LIMIT 1) AS conversa,
             n.id AS negocio_id, n.etapa, n.valor_implantacao, n.valor_mensal, n.valor_avulso,
             n.produto_id, pr.nome AS produto, pr.cor AS produto_cor
@@ -57,6 +59,7 @@ export async function listarLeads(): Promise<LeadLista[]> {
         municipio: l.municipio,
         uf: l.uf,
         criadoEm: l.created_at,
+        modalidade: modalidadeDoLead({ nome: l.nome, organizacao: l.organizacao, observacoes: l.observacoes }),
         conversaWhatsapp: l.conversa,
         negocio: null,
         negocios: [],
