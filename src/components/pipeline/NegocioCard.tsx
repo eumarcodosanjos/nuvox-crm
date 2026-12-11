@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { COR_COLUNA, ehColuna } from "./etapas";
 import { MoverParaMenu } from "./MoverParaMenu";
 import { BotaoWhatsapp } from "@/components/whatsapp/BotaoWhatsapp";
+import { BotaoWhatsappPessoal } from "@/components/whatsapp/BotaoWhatsappPessoal";
 import { TemperaturaTag } from "@/components/leads/temperatura";
 import { useDirecionar } from "@/hooks/useFluxo";
 
@@ -50,7 +51,7 @@ export const CardConteudo = forwardRef<
       {negocio.valor > 0 && <p className="num mt-1 text-sm font-semibold text-tatame">{moeda(negocio.valor)}</p>}
       {/* Última linha: tarefa à esquerda; WhatsApp e Reuniões ficam à direita, fora da área arrastável */}
       <p
-        className={cn("flex min-h-11 items-center gap-1.5 pr-[150px] text-xs sm:pr-[92px]", tarefa ? "text-tatame" : "text-apoio")}
+        className={cn("flex min-h-11 items-center gap-1.5 pr-[200px] text-xs sm:pr-[140px]", tarefa ? "text-tatame" : "text-apoio")}
         title={tarefa ? `${tarefa.titulo} · ${prazo}` : undefined}
       >
         {/* Coluna estreita no computador: sem tarefa, a linha fica só com os botões */}
@@ -106,6 +107,7 @@ export function NegocioCard({
       />
       <div className="absolute bottom-px right-px flex items-center">
         <BotaoWhatsapp leadId={negocio.leadId} nome={negocio.leadNome} telefone={negocio.telefone} conversa={negocio.conversaWhatsapp} />
+        <BotaoWhatsappPessoal nome={negocio.leadNome} telefone={negocio.telefone} />
         <a
           href={`https://kime-prototipo-navegacao.eumarcoodosanjos.chatgpt.site/api/nuvox-crm/negocios/${negocio.id}/abrir`}
           aria-label={`Reuniões de ${negocio.leadNome}`}
