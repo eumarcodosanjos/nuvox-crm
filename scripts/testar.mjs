@@ -3,21 +3,22 @@
  * O `node --test` não resolve import sem extensão; o bundle resolve.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import esbuild from "esbuild";
 
-const resultado = await esbuild.build({
-  entryPoints: ["test/modalidade.test.ts"],
+const entrada = readdirSync("test").filter((nome) => nome.endsWith(".test.ts")).map((nome) => `test/${nome}`);
+const pasta = mkdtempSync(join(tmpdir(), "nuvox-test-"));
+await esbuild.build({
+  entryPoints: entrada,
   bundle: true,
   platform: "node",
   format: "esm",
   external: ["node:*"],
-  write: false,
+  outdir: pasta,
   logLevel: "silent",
 });
-const arquivo = join(mkdtempSync(join(tmpdir(), "nuvox-test-")), "modalidade.test.mjs");
-writeFileSync(arquivo, resultado.outputFiles[0].text);
-const rodou = spawnSync(process.execPath, ["--test", arquivo], { stdio: "inherit" });
+const arquivos = readdirSync(pasta).filter((nome) => nome.endsWith(".js")).map((nome) => join(pasta, nome));
+const rodou = spawnSync(process.execPath, ["--test", ...arquivos], { stdio: "inherit" });
 process.exit(rodou.status ?? 1);
