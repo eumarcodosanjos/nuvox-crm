@@ -4,7 +4,9 @@ import { LogIn, WifiOff } from "lucide-react";
 import { Icone } from "@/components/marca/Icone";
 import { EVENTO_CONEXAO, EVENTO_SESSAO } from "@/lib/api";
 
-const A_CADA = 2 * 60 * 1000;
+const A_CADA = 30 * 1000;
+let relogioBusca = 0;
+let escutandoBusca = false;
 
 /** Digitando agora? Então a troca de versão espera, para ninguém perder o que escreveu. */
 function digitando() {
@@ -23,24 +25,67 @@ export function AvisosApp() {
   } = useRegisterSW({
     onRegisteredSW(_url, registro) {
       if (!registro) return;
-      // Procura versão nova ao voltar para o app, ao reconectar e a cada 2 minutos.
+      // Procura versão nova na hora, ao voltar para o app, ao reconectar e a cada 30 s.
       const procurar = () => registro.update().catch(() => {});
-      setInterval(procurar, A_CADA);
+      procurar();
+      window.clearInterval(relogioBusca);
+      relogioBusca = window.setInterval(procurar, A_CADA);
+      if (escutandoBusca) return;
+      escutandoBusca = true;
       window.addEventListener("focus", procurar);
       window.addEventListener("online", procurar);
       document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && procurar());
     },
   });
 
-  // Versão nova baixada: troca sozinha (recarrega). Se a pessoa está digitando, espera ela terminar.
+  // O service worker avisa que assumiu a versão nova. Recarrega, exceto no meio de uma digitação.
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    let parado = false;
+    let relogio = 0;
+    const trocar = () => {
+      if (parado) return;
+      parado = true;
+      window.clearInterval(relogio);
+      window.location.reload();
+    };
+    const tentar = () => {
+      if (document.hidden || !digitando()) trocar();
+    };
+    const noAviso = (evento: MessageEvent) => {
+      if (evento.data?.type !== "nuvox-nova-versao") return;
+      navigator.serviceWorker.controller?.postMessage({ type: "nuvox-eu-atualizo" });
+      tentar();
+      if (parado) return;
+      document.addEventListener("focusout", tentar);
+      document.addEventListener("visibilitychange", tentar);
+      relogio = window.setInterval(tentar, 1000);
+    };
+    navigator.serviceWorker.addEventListener("message", noAviso);
+    return () => {
+      parado = true;
+      window.clearInterval(relogio);
+      document.removeEventListener("focusout", tentar);
+      document.removeEventListener("visibilitychange", tentar);
+      navigator.serviceWorker.removeEventListener("message", noAviso);
+    };
+  }, []);
+
+  // Se o worker novo ainda estiver esperando, aplica do mesmo jeito, sem botão.
   useEffect(() => {
     if (!versaoNova) return;
-    const trocar = () => void updateServiceWorker(true);
-    if (document.hidden || !digitando()) return trocar();
-    const tentar = () => setTimeout(() => (document.hidden || !digitando()) && trocar(), 400);
+    if (document.hidden || !digitando()) {
+      void updateServiceWorker(true);
+      return;
+    }
+    const tentar = () => {
+      if (document.hidden || !digitando()) void updateServiceWorker(true);
+    };
     document.addEventListener("focusout", tentar);
     document.addEventListener("visibilitychange", tentar);
+    const relogio = window.setInterval(tentar, 1000);
     return () => {
+      window.clearInterval(relogio);
       document.removeEventListener("focusout", tentar);
       document.removeEventListener("visibilitychange", tentar);
     };

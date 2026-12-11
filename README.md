@@ -31,7 +31,7 @@ O Nuvox CRM instala como app no celular e no computador, sem loja de aplicativos
 - **Ícones:** `public/icones/`, gerados do símbolo do manual (versão maskable para Android e apple-touch-icon para iOS).
 - **Manifesto e service worker:** `vite-plugin-pwa` (configurado em `vite.config.ts`). O app abre na hora, mesmo sem
   internet. **Os dados (`/api`) nunca ficam em cache:** sempre vêm do servidor.
-- **Atualizações:** quando sai uma versão nova, aparece o aviso "Versão nova disponível · Atualizar".
+- **Atualizações:** depois de um merge, o app aberto recarrega sozinho e pega a versão nova. Se a pessoa está digitando, espera ela sair do campo.
 - **Atalhos** (segurar o ícone no Android / clique direito no computador): Dashboard, Pipeline e Novo lead.
 - Para testar o app instalável localmente: `npm run build && npm run preview` (o `npm run dev` não ativa o service worker).
 
