@@ -6,6 +6,18 @@ import App from "./App";
 import "./hooks/useInstalarApp";
 import "./index.css";
 
+// O service worker marca a troca com ?atualizado= para forçar o navegador a buscar a versão nova.
+try {
+  const atual = new URL(window.location.href);
+  if (atual.searchParams.has("atualizado")) {
+    atual.searchParams.delete("atualizado");
+    const resto = `${atual.pathname}${atual.search}${atual.hash}`;
+    window.history.replaceState(window.history.state, "", resto);
+  }
+} catch {
+  /* a tela segue com o endereço que veio */
+}
+
 // Uma aba aberta durante uma publicação pode pedir um arquivo removido da versão anterior.
 window.addEventListener("vite:preloadError", (event) => {
   const chave = "nuvox-recuperacao-versao";

@@ -61,7 +61,7 @@ function apiLocal(): Plugin {
 /** App instalável (PWA): manifesto, ícones e service worker. */
 function appInstalavel() {
   return VitePWA({
-    registerType: "prompt", // quem decide a hora de trocar é o AvisosApp (sem pedir nada ao usuário)
+    registerType: "prompt", // o service worker troca sozinho; o AvisosApp só segura se a pessoa está digitando
     injectRegister: false, // registro em AvisosApp
     includeAssets: ["favicon.ico", "simbolo.svg", "icones/apple-touch-icon.png", "icones/favicon-32.png"],
     manifest: {
@@ -111,7 +111,10 @@ function appInstalavel() {
       navigateFallback: "/index.html",
       navigateFallbackDenylist: [/^\/api\//, /^\/privacidade/],
       // Aviso de mensagem nova (Web Push): recebe o "toque" e mostra quem escreveu.
-      importScripts: ["/sw-push.js"],
+      importScripts: ["/sw-versao.js", "/sw-push.js"],
+      // Assume a versão nova na hora. Quem está com o app aberto é recarregado por sw-versao.js.
+      skipWaiting: true,
+      clientsClaim: true,
       cleanupOutdatedCaches: true,
       runtimeCaching: [
         // Dados do CRM: SEMPRE da rede. Nunca mostrar números velhos.
