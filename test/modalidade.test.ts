@@ -103,6 +103,10 @@ describe("filtro", () => {
     assert.equal(correspondeModalidade("judo", "karate"), false);
     assert.equal(correspondeModalidade(null, SEM_MODALIDADE), true);
     assert.equal(correspondeModalidade("karate", SEM_MODALIDADE), false);
+    assert.equal(correspondeModalidade("karate", ["karate", "judo"]), true);
+    assert.equal(correspondeModalidade("judo", ["karate", "judo"]), true);
+    assert.equal(correspondeModalidade("esgrima", ["karate", "judo"]), false);
+    assert.equal(correspondeModalidade(null, ["karate", SEM_MODALIDADE]), true);
   });
 
   it("mantém a modalidade escolhida mesmo quando o outro filtro zera a lista", () => {

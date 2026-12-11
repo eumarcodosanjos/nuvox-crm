@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Check, CheckCheck, MessageSquareReply, Plus, RotateCcw, Search, Send, TriangleAlert } from "lucide-react";
 import { CabecalhoPagina } from "@/components/app/CabecalhoPagina";
+import { FiltroVarios } from "@/components/app/FiltroVarios";
 import { CampanhasEmail } from "@/components/email/CampanhasEmail";
 import { Erro, SkeletonLinhas, Vazio } from "@/components/dashboard/Estados";
 import { Icone } from "@/components/marca/Icone";
@@ -11,9 +12,10 @@ import { enviarCampanha, useCampanha, useCampanhas, useCriarCampanha, useReenvia
 import { useLeads } from "@/hooks/useLeads";
 import { useProdutos } from "@/hooks/useProdutos";
 import { useModelos } from "@/hooks/useWhatsapp";
-import { normalizar, ROTULO_ETAPA } from "@/lib/formato";
-import { correspondeModalidade, opcoesModalidade } from "@/lib/modalidade";
+import { ROTULO_ETAPA } from "@/lib/formato";
+import { opcoesModalidade } from "@/lib/modalidade";
 import { negocioDoLead } from "@/lib/negocio";
+import { entraNoPublico, type FiltroPublico } from "@/lib/publicoCampanha";
 import { numeroWhatsapp } from "@/lib/telefone";
 import { UFS } from "@/lib/opcoes";
 import type { Campanha, EnvioCampanha, Etapa, FonteVariavel, ResumoCampanha } from "@/lib/tipos";
@@ -464,10 +466,10 @@ function NovaCampanha({ inicial, aoFechar }: { inicial: Inicial | null; aoFechar
   const [fontes, setFontes] = useState<string[]>([]);
   const [fixos, setFixos] = useState<string[]>([]);
   const [selecionados, setSelecionados] = useState<Set<number>>(() => new Set(inicial?.leadIds ?? []));
-  const [produto, setProduto] = useState("");
-  const [etapa, setEtapa] = useState("");
-  const [uf, setUf] = useState("");
-  const [modalidade, setModalidade] = useState("");
+  const [produtosFiltro, setProdutosFiltro] = useState<string[]>([]);
+  const [etapasFiltro, setEtapasFiltro] = useState<string[]>([]);
+  const [ufsFiltro, setUfsFiltro] = useState<string[]>([]);
+  const [modalidadesFiltro, setModalidadesFiltro] = useState<string[]>([]);
   const [busca, setBusca] = useState("");
   const [progresso, setProgresso] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -475,28 +477,44 @@ function NovaCampanha({ inicial, aoFechar }: { inicial: Inicial | null; aoFechar
   const modelo = modelos.data?.find((m) => `${m.nome}|${m.idioma}` === modeloChave) ?? null;
 
   const comTelefone = useMemo(() => (leads ?? []).filter((l) => l.conversaWhatsapp ?? numeroWhatsapp(l.telefone)), [leads]);
-  const compativeis = useMemo(() => {
-    const t = normalizar(busca.trim());
-    const produtoId = produto ? Number(produto) : null;
-    return comTelefone.flatMap((l) => {
-      const negocio = negocioDoLead(l, produtoId);
-      if (produtoId != null && !negocio) return [];
-      if (etapa && (etapa === "sem" ? negocio != null : negocio?.etapa !== etapa)) return [];
-      if (uf && l.uf !== uf) return [];
-      if (t && !normalizar(`${l.nome} ${l.organizacao ?? ""} ${l.municipio ?? ""}`).includes(t)) return [];
-      return [{ ...l, negocio }];
-    });
-  }, [comTelefone, produto, etapa, uf, busca]);
-  const opcoesModalidadeLista = useMemo(
-    () => opcoesModalidade(compativeis.map((l) => l.modalidade), modalidade),
-    [compativeis, modalidade],
-  );
+  const filtro: FiltroPublico = useMemo(() => ({
+    produtos: produtosFiltro.map(Number),
+    etapas: etapasFiltro,
+    ufs: ufsFiltro,
+    modalidades: modalidadesFiltro,
+    busca,
+  }), [produtosFiltro, etapasFiltro, ufsFiltro, modalidadesFiltro, busca]);
   const filtrados = useMemo(
-    () => compativeis.filter((l) => correspondeModalidade(l.modalidade, modalidade)),
-    [compativeis, modalidade],
+    () => comTelefone.flatMap((l) => {
+      const entrou = entraNoPublico(l, filtro);
+      return entrou ? [{ ...l, negocio: entrou.negocio }] : [];
+    }),
+    [comTelefone, filtro],
   );
   const todosMarcados = filtrados.length > 0 && filtrados.every((l) => selecionados.has(l.id));
-  const produtoNome = produtos?.find((p) => String(p.id) === produto)?.nome ?? null;
+  const produtoUnico = filtro.produtos.length === 1 ? produtos?.find((p) => p.id === filtro.produtos[0]) ?? null : null;
+  const produtoNome = produtoUnico?.nome ?? null;
+  const contar = (campo: keyof FiltroPublico, valor: number | string) =>
+    comTelefone.filter((l) => entraNoPublico(l, { ...filtro, [campo]: [valor] })).length;
+  const opcoesProduto = (produtos ?? []).map((p) => ({
+    valor: String(p.id),
+    rotulo: p.nome,
+    cor: p.cor,
+    quantidade: contar("produtos", p.id),
+  }));
+  const opcoesEtapa = [
+    ...COLUNAS.map((e) => ({ valor: e, rotulo: tituloEtapa(e, produtoNome, true), quantidade: contar("etapas", e) })),
+    { valor: "perdido", rotulo: "Perdido", quantidade: contar("etapas", "perdido") },
+    { valor: "sem", rotulo: "Sem negócio", quantidade: contar("etapas", "sem") },
+  ];
+  const opcoesUf = UFS.flatMap((u) => {
+    const quantidade = contar("ufs", u);
+    return quantidade || ufsFiltro.includes(u) ? [{ valor: u, rotulo: u, quantidade }] : [];
+  });
+  const opcoesModalidadeLista = opcoesModalidade(
+    comTelefone.flatMap((l) => (entraNoPublico(l, { ...filtro, modalidades: [] }) ? [l.modalidade] : [])),
+    modalidadesFiltro,
+  );
 
   function escolherModelo(chave: string) {
     setModeloChave(chave);
@@ -531,7 +549,7 @@ function NovaCampanha({ inicial, aoFechar }: { inicial: Inicial | null; aoFechar
   async function criarEEnviar() {
     if (!modelo) return;
     setErro(null);
-    const produtoId = produto ? Number(produto) : null;
+    const produtoId = filtro.produtos.length === 1 ? filtro.produtos[0]! : null;
     const todosDoProduto = produtoId != null && (leads ?? [])
       .filter((lead) => selecionados.has(lead.id) && negocioDoLead(lead, produtoId) != null)
       .length === selecionados.size;
@@ -649,40 +667,16 @@ function NovaCampanha({ inicial, aoFechar }: { inicial: Inicial | null; aoFechar
           ) : (
             <div className="flex flex-col gap-3">
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <select value={produto} onChange={(e) => setProduto(e.target.value)} aria-label="Produto" className={campo}>
-                  <option value="">Todos os produtos</option>
-                  {produtos?.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.nome}
-                    </option>
-                  ))}
-                </select>
-                <select value={etapa} onChange={(e) => setEtapa(e.target.value)} aria-label="Etapa" className={campo}>
-                  <option value="">Todas as etapas</option>
-                  {COLUNAS.map((e) => (
-                    <option key={e} value={e}>
-                      {tituloEtapa(e, produtoNome, true)}
-                    </option>
-                  ))}
-                  <option value="perdido">Perdido</option>
-                  <option value="sem">Sem negócio</option>
-                </select>
-                <select value={uf} onChange={(e) => setUf(e.target.value)} aria-label="UF" className={campo}>
-                  <option value="">Todas as UFs</option>
-                  {UFS.map((u) => (
-                    <option key={u} value={u}>
-                      {u}
-                    </option>
-                  ))}
-                </select>
-                <select value={modalidade} onChange={(e) => setModalidade(e.target.value)} aria-label="Modalidade" className={campo}>
-                  <option value="">Todas as modalidades</option>
-                  {opcoesModalidadeLista.map((o) => (
-                    <option key={o.valor} value={o.valor}>
-                      {o.rotulo} ({o.quantidade})
-                    </option>
-                  ))}
-                </select>
+                <FiltroVarios rotulo="Produto" vazio="Todos os produtos" opcoes={opcoesProduto} valores={produtosFiltro} aoMudar={setProdutosFiltro} />
+                <FiltroVarios rotulo="Etapa" vazio="Todas as etapas" opcoes={opcoesEtapa} valores={etapasFiltro} aoMudar={setEtapasFiltro} />
+                <FiltroVarios rotulo="UF" vazio="Todas as UFs" opcoes={opcoesUf} valores={ufsFiltro} aoMudar={setUfsFiltro} />
+                <FiltroVarios
+                  rotulo="Modalidade"
+                  vazio="Todas as modalidades"
+                  opcoes={opcoesModalidadeLista}
+                  valores={modalidadesFiltro}
+                  aoMudar={setModalidadesFiltro}
+                />
                 <label className="relative col-span-2 sm:col-span-4">
                   <span className="sr-only">Buscar</span>
                   <Icone icone={Search} className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-apoio" />

@@ -91,7 +91,7 @@ export interface OpcaoModalidade {
 /** Opções presentes na lista, em ordem alfabética, com "Sem modalidade" por último. */
 export function opcoesModalidade(
   modalidades: Iterable<string | null | undefined>,
-  selecionada = "",
+  selecionada: string | readonly string[] = "",
 ): OpcaoModalidade[] {
   const contagem = new Map<string, number>();
   let sem = 0;
@@ -99,19 +99,22 @@ export function opcoesModalidade(
     if (m) contagem.set(m, (contagem.get(m) ?? 0) + 1);
     else sem += 1;
   }
-  if (selecionada && selecionada !== SEM_MODALIDADE && !contagem.has(selecionada)) contagem.set(selecionada, 0);
+  const escolhidas = typeof selecionada === "string" ? (selecionada ? [selecionada] : []) : selecionada;
+  for (const id of escolhidas) {
+    if (id && id !== SEM_MODALIDADE && !contagem.has(id)) contagem.set(id, 0);
+  }
   const opcoes = [...contagem.entries()]
     .map(([id, quantidade]) => ({ valor: id, rotulo: rotuloModalidade(id), quantidade }))
     .sort((a, b) => a.rotulo.localeCompare(b.rotulo, "pt-BR"));
-  if (sem > 0 || selecionada === SEM_MODALIDADE) {
+  if (sem > 0 || escolhidas.includes(SEM_MODALIDADE)) {
     opcoes.push({ valor: SEM_MODALIDADE, rotulo: "Sem modalidade", quantidade: sem });
   }
   return opcoes;
 }
 
-/** Filtro vazio deixa passar. "sem" pega quem não tem modalidade. */
-export function correspondeModalidade(modalidade: string | null | undefined, filtro: string): boolean {
-  if (!filtro) return true;
-  if (filtro === SEM_MODALIDADE) return !modalidade;
-  return modalidade === filtro;
+/** Filtro vazio deixa passar. Vários valores entram juntos. "sem" pega quem não tem modalidade. */
+export function correspondeModalidade(modalidade: string | null | undefined, filtro: string | readonly string[]): boolean {
+  const lista = typeof filtro === "string" ? (filtro ? [filtro] : []) : filtro;
+  if (!lista.length) return true;
+  return lista.some((item) => (item === SEM_MODALIDADE ? !modalidade : modalidade === item));
 }
