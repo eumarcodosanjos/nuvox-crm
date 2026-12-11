@@ -71,6 +71,11 @@ export interface LeadLista {
   municipio: string | null;
   uf: string | null;
   criadoEm: string;
+  /**
+   * Esporte lido de organização, nome ou observações (ex.: "karate").
+   * `null` quando o texto não diz a modalidade.
+   */
+  modalidade: string | null;
   /** Telefone da conversa do WhatsApp com a Nuvox (formato da Meta), se já houve mensagem. */
   conversaWhatsapp: string | null;
   negocio: NegocioLead | null;

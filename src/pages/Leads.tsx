@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { useLeads } from "@/hooks/useLeads";
 import { useProdutoSelecionado } from "@/hooks/useProdutos";
 import { moeda, normalizar, plural } from "@/lib/formato";
+import { correspondeModalidade, opcoesModalidade } from "@/lib/modalidade";
 import { negocioDoLead } from "@/lib/negocio";
 import type { LeadLista } from "@/lib/tipos";
 
@@ -57,6 +58,7 @@ export default function Leads() {
   const [params, setParams] = useSearchParams();
   const [produto] = useProdutoSelecionado();
   const [busca, setBusca] = useState("");
+  const [modalidade, setModalidade] = useState("");
   const [criado, setCriado] = useState<{ nome: string; editado: boolean; excluido?: boolean } | null>(null);
   const [duplicados, setDuplicados] = useState(false);
   const [loteFim, setLoteFim] = useState<number | null>(null);
@@ -96,7 +98,7 @@ export default function Leads() {
     return () => clearTimeout(t);
   }, [criado]);
 
-  const filtrados = useMemo(() => {
+  const compativeis = useMemo(() => {
     const termo = normalizar(busca.trim());
     const telefone = termo.replace(/\D/g, "");
     return (leads ?? []).flatMap((l) => {
@@ -112,6 +114,14 @@ export default function Leads() {
       return corresponde ? [{ ...l, negocio }] : [];
     });
   }, [leads, busca, produto, loteAtivo]);
+  const opcoesModalidadeLista = useMemo(
+    () => opcoesModalidade(compativeis.map((l) => l.modalidade), modalidade),
+    [compativeis, modalidade],
+  );
+  const filtrados = useMemo(
+    () => compativeis.filter((l) => correspondeModalidade(l.modalidade, modalidade)),
+    [compativeis, modalidade],
+  );
 
   return (
     <div className="flex flex-col gap-3 sm:gap-6">
@@ -141,6 +151,23 @@ export default function Leads() {
 
       <div className="flex flex-col gap-3 rounded-xl border border-borda bg-superficie p-3 sm:-mt-2 lg:flex-row lg:items-center lg:justify-between">
         <FiltroProduto compacto className="min-w-0" />
+        <div className="flex items-center gap-3 border-t border-borda pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
+          <label htmlFor="modalidade-leads" className="shrink-0 text-xs font-medium text-apoio">Modalidade</label>
+          <div className="relative min-w-0 flex-1 lg:w-60 lg:flex-none">
+            <select
+              id="modalidade-leads"
+              value={modalidade}
+              onChange={(e) => setModalidade(e.target.value)}
+              className="min-h-10 w-full appearance-none rounded-lg border border-borda bg-podio py-2 pl-3 pr-9 text-sm text-tatame focus:border-limao focus:outline-none"
+            >
+              <option value="">Todas</option>
+              {opcoesModalidadeLista.map((o) => (
+                <option key={o.valor} value={o.valor}>{o.rotulo} ({o.quantidade})</option>
+              ))}
+            </select>
+            <Icone icone={ChevronDown} className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-apoio" />
+          </div>
+        </div>
         {lotes.length > 0 && (
           <div className="flex items-center gap-3 border-t border-borda pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
             <Icone icone={CalendarDays} className="size-4 shrink-0 text-apoio" />
@@ -193,7 +220,7 @@ export default function Leads() {
         <>
           <p className="-mb-3 text-xs text-apoio" aria-live="polite">
             {plural(filtrados.length, "lead", "leads")}
-            {busca || produto || loteAtivo ? " encontrados" : ""}
+            {busca || produto || loteAtivo || modalidade ? " encontrados" : ""}
           </p>
           {filtrados.length === 0 ? (
             <Vazio>Nenhum lead com esse filtro.</Vazio>

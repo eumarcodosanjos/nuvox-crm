@@ -12,6 +12,7 @@ import { useLeads } from "@/hooks/useLeads";
 import { useProdutos } from "@/hooks/useProdutos";
 import { useModelos } from "@/hooks/useWhatsapp";
 import { normalizar, ROTULO_ETAPA } from "@/lib/formato";
+import { correspondeModalidade, opcoesModalidade } from "@/lib/modalidade";
 import { negocioDoLead } from "@/lib/negocio";
 import { numeroWhatsapp } from "@/lib/telefone";
 import { UFS } from "@/lib/opcoes";
@@ -466,6 +467,7 @@ function NovaCampanha({ inicial, aoFechar }: { inicial: Inicial | null; aoFechar
   const [produto, setProduto] = useState("");
   const [etapa, setEtapa] = useState("");
   const [uf, setUf] = useState("");
+  const [modalidade, setModalidade] = useState("");
   const [busca, setBusca] = useState("");
   const [progresso, setProgresso] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -473,7 +475,7 @@ function NovaCampanha({ inicial, aoFechar }: { inicial: Inicial | null; aoFechar
   const modelo = modelos.data?.find((m) => `${m.nome}|${m.idioma}` === modeloChave) ?? null;
 
   const comTelefone = useMemo(() => (leads ?? []).filter((l) => l.conversaWhatsapp ?? numeroWhatsapp(l.telefone)), [leads]);
-  const filtrados = useMemo(() => {
+  const compativeis = useMemo(() => {
     const t = normalizar(busca.trim());
     const produtoId = produto ? Number(produto) : null;
     return comTelefone.flatMap((l) => {
@@ -485,6 +487,14 @@ function NovaCampanha({ inicial, aoFechar }: { inicial: Inicial | null; aoFechar
       return [{ ...l, negocio }];
     });
   }, [comTelefone, produto, etapa, uf, busca]);
+  const opcoesModalidadeLista = useMemo(
+    () => opcoesModalidade(compativeis.map((l) => l.modalidade), modalidade),
+    [compativeis, modalidade],
+  );
+  const filtrados = useMemo(
+    () => compativeis.filter((l) => correspondeModalidade(l.modalidade, modalidade)),
+    [compativeis, modalidade],
+  );
   const todosMarcados = filtrados.length > 0 && filtrados.every((l) => selecionados.has(l.id));
   const produtoNome = produtos?.find((p) => String(p.id) === produto)?.nome ?? null;
 
@@ -558,7 +568,7 @@ function NovaCampanha({ inicial, aoFechar }: { inicial: Inicial | null; aoFechar
 
   return (
     <Dialog open onOpenChange={(v) => !v && !progresso && aoFechar()}>
-      <DialogContent className="flex max-w-2xl flex-col overflow-hidden p-5 sm:p-6">
+      <DialogContent className="flex max-w-4xl flex-col overflow-hidden p-5 sm:p-6">
         <DialogTitle>{inicial?.origemProspeccao ? "Campanha da prospecção" : inicial ? "Segundo contato" : "Nova campanha"}</DialogTitle>
         <DialogDescription>
           {passo === 1
@@ -665,7 +675,15 @@ function NovaCampanha({ inicial, aoFechar }: { inicial: Inicial | null; aoFechar
                     </option>
                   ))}
                 </select>
-                <label className="relative">
+                <select value={modalidade} onChange={(e) => setModalidade(e.target.value)} aria-label="Modalidade" className={campo}>
+                  <option value="">Todas as modalidades</option>
+                  {opcoesModalidadeLista.map((o) => (
+                    <option key={o.valor} value={o.valor}>
+                      {o.rotulo} ({o.quantidade})
+                    </option>
+                  ))}
+                </select>
+                <label className="relative col-span-2 sm:col-span-4">
                   <span className="sr-only">Buscar</span>
                   <Icone icone={Search} className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-apoio" />
                   <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar" className={cn(campo, "pl-9")} />

@@ -11,6 +11,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b",
+    "test": "node scripts/testar.mjs",
     "db:gerar": "drizzle-kit generate",
     "db:local": "node --no-warnings scripts/db-local.mjs"
   },
