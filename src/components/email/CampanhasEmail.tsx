@@ -958,7 +958,8 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
     ),
   });
   const maximo = publico.data ? Math.min(publico.data.disponiveis, publico.data.limite) : 0;
-  const qtd = Number(quantidade);
+  // Campo vazio = todos os disponíveis (antes o botão ficava travado sem explicar).
+  const qtd = quantidade.trim() === "" ? maximo : Number(quantidade);
   const mensagem = { assunto: assunto.trim(), corpo, marca: logoAtual?.marca ?? "", logo: logoAtual?.id ?? "" };
   const corpoGrande = mensagem.corpo.length > 200000;
   const pronta = !!mensagem.assunto && !!mensagem.corpo && !corpoGrande;
@@ -1074,12 +1075,12 @@ function NovaCampanhaEmail({ aoFechar }: { aoFechar: (criada?: number) => void }
                   </div>
                 </div>
                 <label className="col-span-2 grid gap-1 text-sm sm:col-span-1">Quantidade
-                  <input className={campo} type="number" min={1} max={maximo || undefined} step={1} value={quantidade} onChange={(e) => setQuantidade(e.target.value)} />
+                  <input className={campo} type="number" min={1} max={maximo || undefined} step={1} value={quantidade} placeholder={maximo ? `Todos (${maximo})` : ""} onChange={(e) => setQuantidade(e.target.value)} />
                 </label>
               </div>
               {publico.isPending ? <p role="status" className="text-xs text-apoio">Consultando destinatários…</p> :
                 publico.isError ? <p role="alert" className="text-sm text-alerta">{publico.error.message}</p> :
-                <p className="text-xs text-apoio">{maximo} disponíveis para esta campanha. Leads mais recentes primeiro.</p>}
+                <p className="text-xs text-apoio">{maximo} disponíveis para esta campanha. Deixe a quantidade vazia para enviar a todos; ou digite um número (leads mais recentes primeiro).</p>}
               {corpo && !corpoGrande && <section aria-label="Prévia do e-mail" className="min-w-0 overflow-hidden border border-borda">
                 <h3 className="px-3 py-2 text-sm font-semibold">Prévia</h3>
                 {previa.data && <PreviaHtml html={previa.data.html} altura={370} />}
