@@ -7,6 +7,9 @@
  *   WHATSAPP_VERIFY_TOKEN     segredo  frase combinada com a Meta na hora de cadastrar o webhook
  *   WHATSAPP_PHONE_NUMBER_ID  variável "Identificação do número de telefone" (tela Configuração da API)
  *   WHATSAPP_GRAPH_VERSION    variável opcional, versão da Graph API (padrão abaixo)
+ *   ATENDIMENTO_WEBHOOK_URL   variável opcional; POST ao agente Atendimento quando chega mensagem de cliente
+ *   ATENDIMENTO_WEBHOOK_SECRET segredo opcional; HMAC do header X-Nuvox-Signature (não vai em Authorization)
+ *   Sem os dois, o aviso ao Atendimento não sai. Status e eco/saída também não disparam.
  *
  * Segurança:
  * - O webhook só aceita avisos com assinatura válida (X-Hub-Signature-256 com a chave secreta do app).
@@ -14,7 +17,8 @@
  *   números que já conversaram com a Nuvox: não serve para disparar mensagem para qualquer número.
  */
 import type { ConversaWhatsapp, MensagemWhatsapp, StatusWhatsapp } from "../src/lib/tipos.js";
-import { variavel } from "./config.js";
+import { variavel, type ContextoExecucao } from "./config.js";
+import { agendarNotificacaoAtendimento, mensagemDeCliente } from "./atendimentoWebhook.js";
 import { numeroWhatsapp } from "../src/lib/telefone.js";
 import { consultar } from "./db.js";
 import { moverNegocio } from "./pipeline.js";
@@ -88,7 +92,7 @@ type AvisoMeta = {
     changes?: {
       field?: string;
       value?: {
-        metadata?: { phone_number_id?: string };
+        metadata?: { phone_number_id?: string; display_phone_number?: string };
         contacts?: { wa_id?: string; profile?: { name?: string } }[];
         messages?: MensagemMeta[];
         statuses?: { id?: string; status?: string; timestamp?: string; errors?: { code?: number; title?: string; message?: string }[] }[];
@@ -100,6 +104,8 @@ type AvisoMeta = {
 type MensagemMeta = {
   id?: string;
   from?: string;
+  /** Eco de mensagem enviada pela empresa: a Meta manda o destinatário. Mensagem de cliente não traz. */
+  to?: string;
   timestamp?: string;
   type?: string;
   text?: { body?: string };
@@ -187,7 +193,7 @@ const isoDe = (segundos?: string) => {
  * Recebe o aviso da Meta. Responde 200 rápido (a Meta reenvia se demorar ou der erro)
  * e 401 se a assinatura não conferir.
  */
-export async function receberWebhook(req: Request): Promise<Response> {
+export async function receberWebhook(req: Request, ctx?: ContextoExecucao): Promise<Response> {
   const corpo = await req.text();
   if (!(await assinaturaValida(corpo, req.headers.get("X-Hub-Signature-256")))) {
     await registrarAviso(
@@ -215,6 +221,7 @@ export async function receberWebhook(req: Request): Promise<Response> {
   for (const entrada of aviso.entry ?? []) {
     for (const mudanca of entrada.changes ?? []) {
       const v = mudanca.value;
+      // Só o campo "messages" traz mensagem de cliente. Status, eco (smb_message_echoes) e o resto não avisam o Atendimento.
       if (mudanca.field !== "messages" || !v) continue;
       if (nossoNumero && v.metadata?.phone_number_id && v.metadata.phone_number_id !== nossoNumero) {
         outroNumero = v.metadata.phone_number_id.slice(0, 32);
@@ -232,16 +239,22 @@ export async function receberWebhook(req: Request): Promise<Response> {
           : m.type === "document" ? m.document?.id
           : m.type === "sticker" ? m.sticker?.id
           : undefined;
+        const criadoEm = isoDe(m.timestamp);
         const nova = await consultar<{ id: number }>(
           `INSERT INTO mensagens_whatsapp (wamid, lead_id, telefone, direcao, tipo, texto, status, criado_em, midia_id)
            VALUES (?, ?, ?, 'entrada', ?, ?, 'recebida', ?, ?)
            ON CONFLICT (wamid) DO NOTHING
            RETURNING id`,
-          [m.id, leadId, m.from, (m.type ?? "desconhecido").slice(0, 30), textoDe(m), isoDe(m.timestamp), midia && /^\d{1,32}$/.test(midia) ? midia : null],
+          [m.id, leadId, m.from, (m.type ?? "desconhecido").slice(0, 30), textoDe(m), criadoEm, midia && /^\d{1,32}$/.test(midia) ? midia : null],
         );
         recebidas++;
         // Só reage a mensagens novas (a Meta pode reenviar o mesmo aviso).
         if (nova.length) {
+          // Status (sent/delivered/read/failed) fica no laço de baixo e não entra aqui.
+          // Eco/saída e aviso de sistema são gravados como hoje, mas não acordam o Atendimento.
+          if (nova[0] && mensagemDeCliente(m, v.metadata?.display_phone_number)) {
+            agendarNotificacaoAtendimento(ctx, { telefone: m.from, id: nova[0].id, wamid: m.id, timestamp: criadoEm });
+          }
           const menuRespondeu = await atendimentoAutomatico(m, leadId).catch((e) => {
             console.error("[whatsapp] atendimento automático", e);
             return true;
