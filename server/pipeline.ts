@@ -27,11 +27,15 @@ export async function listarPipeline(): Promise<NegocioPipeline[]> {
     produto_id: number;
     produto: NomeProduto;
     produto_cor: string;
+    status_academia: NegocioPipeline["statusAcademia"];
     tarefa_titulo: string | null;
     tarefa_em: string | null;
   }>(
     `SELECT n.id, n.lead_id, n.etapa, n.valor_implantacao, n.valor_mensal, n.valor_avulso,
             n.created_at, n.fechado_em,
+            CASE WHEN f.cancelada=1 THEN 'Cancelada'
+                 WHEN julianday(f.teste_ate)>julianday('now') THEN 'Em teste'
+                 WHEN f.pago_em IS NOT NULL THEN 'Pagamento confirmado' END AS status_academia,
             l.nome AS lead_nome, l.organizacao, l.telefone, l.temperatura,
             (SELECT telefone FROM mensagens_whatsapp WHERE lead_id = l.id ORDER BY criado_em DESC, id DESC LIMIT 1) AS conversa,
             n.produto_id, pr.nome AS produto, pr.cor AS produto_cor,
@@ -39,6 +43,7 @@ export async function listarPipeline(): Promise<NegocioPipeline[]> {
        FROM negocios n
        JOIN leads l     ON l.id = n.lead_id
        JOIN produtos pr ON pr.id = n.produto_id
+       LEFT JOIN funil_academia f ON f.negocio_id=n.id
        LEFT JOIN tarefas t ON t.id = (
             SELECT id FROM tarefas
              WHERE negocio_id = n.id AND concluida = 0
@@ -62,6 +67,7 @@ export async function listarPipeline(): Promise<NegocioPipeline[]> {
     produtoId: l.produto_id,
     produto: l.produto,
     produtoCor: l.produto_cor,
+    statusAcademia: l.status_academia,
     valor: valorNegocio(l),
     criadoEm: l.created_at,
     fechadoEm: l.fechado_em,

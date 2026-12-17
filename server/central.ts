@@ -59,7 +59,7 @@ function chaveTelefone(texto: string | null): string | null {
 }
 
 /** "49999998888" ou "+55 49 99999-8888" → "(49) 99999-8888" (formato do CRM). */
-function telefoneDoCrm(texto: string | null): string | null {
+export function telefoneDoCrm(texto: string | null): string | null {
   if (!texto) return null;
   let d = texto.replace(/\D/g, "");
   if (d.startsWith("55") && d.length >= 12) d = d.slice(2);

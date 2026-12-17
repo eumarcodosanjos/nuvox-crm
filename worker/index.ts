@@ -16,6 +16,7 @@
  *   (AUD próprio em PROSPECCAO_AUD, no mesmo esquema de vários AUDs do Access).
  * Porta interna da Central: a WorkerEntrypoint "CentralIntegracao" (RPC por service binding).
  */
+import { sincronizarAcademia, versoesAcademia, type CadastroAcademia } from "../server/funilAcademia.js";
 import { definirAmbiente } from "../server/config.js";
 import { tratar } from "../server/rotas.js";
 import { autorizarCRM } from "./auth.js";
@@ -126,6 +127,15 @@ async function semExcecaoSolta<T>(fn: () => Promise<T>): Promise<T> {
  * Mesmas funções, validações e limite das rotas HTTP /api/integracoes/central/*.
  */
 export class CentralIntegracao extends WorkerEntrypoint<Ambiente> {
+  async versoesAcademia() {
+    definirAmbiente(this.env);
+    return versoesAcademia();
+  }
+  async assinaturaAcademia(item: CadastroAcademia) {
+    definirAmbiente(this.env);
+    await contarChamada();
+    return sincronizarAcademia(item);
+  }
   async lead(item: unknown) {
     definirAmbiente(this.env);
     return semExcecaoSolta(async () => {
