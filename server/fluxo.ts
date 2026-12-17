@@ -188,6 +188,9 @@ export async function excluirLead(id: number) {
   await consultar(`UPDATE prospectos SET lead_id = NULL, negocio_id = NULL WHERE lead_id = ? OR negocio_id IN (SELECT id FROM negocios WHERE lead_id = ?)`, [id, id]);
   await consultar(`DELETE FROM tarefas WHERE lead_id = ? OR negocio_id IN (SELECT id FROM negocios WHERE lead_id = ?)`, [id, id]);
   await consultar(`DELETE FROM mensagens_whatsapp WHERE lead_id = ?`, [id]);
+  // Rascunho e "tratada" são por telefone. Sem mensagem nenhuma, não há conversa para o bot.
+  await consultar(`DELETE FROM rascunhos_atendimento WHERE telefone NOT IN (SELECT telefone FROM mensagens_whatsapp)`);
+  await consultar(`DELETE FROM atendimento_tratado WHERE telefone NOT IN (SELECT telefone FROM mensagens_whatsapp)`);
   await consultar(`DELETE FROM negocios WHERE lead_id = ?`, [id]); // propostas e reuniões vão junto (cascade)
   await consultar(`DELETE FROM leads WHERE id = ?`, [id]);
   return { ok: true };

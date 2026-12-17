@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ErroApi } from "@/lib/api";
-import type { ConversaWhatsapp, MensagemWhatsapp, ModeloWhatsapp } from "@/lib/tipos";
+import type { ConversaWhatsapp, MensagemWhatsapp, ModeloWhatsapp, RascunhoAtendimento } from "@/lib/tipos";
 
 /** Lista de conversas; atualiza a cada 60 s (cada consulta lê todas as mensagens; o plano grátis do D1 tem limite diário de leituras). */
 export function useConversas() {
@@ -51,6 +51,48 @@ export function useEnviarMensagem(telefone: string) {
         body: JSON.stringify({ texto }),
       }),
     onSuccess: aoEnviar(qc, telefone),
+  });
+}
+
+function gravarRascunhoNaLista(qc: ReturnType<typeof useQueryClient>, telefone: string, rascunho: RascunhoAtendimento | null) {
+  qc.setQueryData<ConversaWhatsapp[]>(["whatsapp", "conversas"], (lista) => lista?.map((c) => (c.telefone === telefone ? { ...c, rascunho } : c)));
+}
+
+/** Grava o texto editado do rascunho do Grok Bot, sem enviar. */
+export function useAtualizarRascunho(telefone: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (texto: string) =>
+      api<RascunhoAtendimento & { telefone: string }>(`whatsapp/conversas/${telefone}/rascunho`, {
+        method: "PATCH",
+        body: JSON.stringify({ texto }),
+      }),
+    onSuccess: (salvo) => gravarRascunhoNaLista(qc, telefone, { texto: salvo.texto, atualizadoEm: salvo.atualizadoEm }),
+  });
+}
+
+/** Apaga o rascunho. Nada é enviado. */
+export function useDescartarRascunho(telefone: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<{ ok: true }>(`whatsapp/conversas/${telefone}/rascunho`, { method: "DELETE" }),
+    onSuccess: () => gravarRascunhoNaLista(qc, telefone, null),
+  });
+}
+
+/** Aprova o rascunho e envia pelo mesmo caminho do CRM. */
+export function useEnviarRascunho(telefone: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (texto: string) =>
+      api<MensagemWhatsapp>(`whatsapp/conversas/${telefone}/rascunho/enviar`, {
+        method: "POST",
+        body: JSON.stringify({ texto }),
+      }),
+    onSuccess: (nova) => {
+      gravarRascunhoNaLista(qc, telefone, null);
+      aoEnviar(qc, telefone)(nova);
+    },
   });
 }
 

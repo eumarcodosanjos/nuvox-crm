@@ -60,12 +60,22 @@
  *   GET    /api/whatsapp/conversas/:telefone           mensagens da conversa
  *   POST   /api/whatsapp/conversas/:telefone/lidas     marca as recebidas como vistas
  *   POST   /api/whatsapp/conversas/:telefone/mensagens { texto } (só na janela de 24 h)
+ *   PATCH  /api/whatsapp/conversas/:telefone/rascunho  { texto } edita o rascunho do Grok Bot
+ *   DELETE /api/whatsapp/conversas/:telefone/rascunho  descarta o rascunho
+ *   POST   /api/whatsapp/conversas/:telefone/rascunho/enviar  { texto? } aprova e envia (mesmo com o envio direto desligado)
  *   POST   /api/whatsapp/conversas/:telefone/contatos  { mensagemId, indice } vira lead (origem indicação)
  *   POST   /api/whatsapp/conversas/:telefone/midia     multipart: arquivo + legenda (só na janela de 24 h)
  *   GET    /api/whatsapp/modelos                       modelos aprovados que o CRM sabe enviar
  *   POST   /api/whatsapp/ia                            { ativo } liga/desliga o atendente com IA
  *   POST   /api/whatsapp/menu                          { ativo } liga/desliga o menu automático de produtos
  *   POST   /api/whatsapp/conversas/:telefone/modelo    { nome, idioma, variaveis[], leadId? } inicia conversa
+ *
+ *   Atendimento (Grok Bot; o Worker só aceita o Service Token em /api/atendimento/*):
+ *   GET    /api/atendimento/conversas                         fila: última mensagem é do cliente e ainda não foi tratada
+ *   GET    /api/atendimento/conversas/:telefone               histórico, lead, janela de 24 h, pausa da IA e rascunho
+ *   PUT    /api/atendimento/conversas/:telefone/rascunho      { texto }
+ *   POST   /api/atendimento/conversas/:telefone/tratada       marca a conversa como tratada até a última mensagem
+ *   POST   /api/atendimento/conversas/:telefone/mensagens     { texto } só com configuracoes.atendimento_envio = ligado
  */
 import { ErroBanco } from "./db.js";
 import { tratarKime } from "./kime.js";
@@ -82,6 +92,7 @@ import * as email from "./email.js";
 import * as publico from "./publico.js";
 import * as central from "./central.js";
 import * as prospeccao from "./prospeccao.js";
+import * as atendimento from "./atendimento.js";
 import * as contratos from "./contratos.js";
 import * as propostas from "./propostas.js";
 import { conversar as conversarContrato } from "./assistente.js";
@@ -138,6 +149,8 @@ export async function tratar(req: Request): Promise<Response> {
     if (prospecto && req.method === "PATCH") return json(await prospeccao.atualizar(Number(prospecto[1]), await req.json().catch(() => null)));
     // Selo da Central no CRM (rota privada comum, com o login de quem usa o CRM).
     if (rota === "central/status" && req.method === "GET") return json({ ultimoCiclo: await central.ultimoCiclo() });
+    // Grok Bot Atendimento (o Worker já conferiu o Service Token).
+    if (rota.startsWith("atendimento/")) return await atendimento.tratarAtendimento(req, rota);
     if (rota === "whatsapp/webhook") {
       if (req.method === "GET") return whatsapp.verificarWebhook(url);
       if (req.method === "POST") return await whatsapp.receberWebhook(req);
@@ -203,6 +216,15 @@ export async function tratar(req: Request): Promise<Response> {
     const contatoWa = /^whatsapp\/conversas\/(\d{8,15})\/contatos$/.exec(rota);
     if (contatoWa && req.method === "POST") {
       return json(await whatsapp.contatoParaLead(contatoWa[1]!, await req.json().catch(() => null)));
+    }
+    const rascunho = /^whatsapp\/conversas\/(\d{8,15})\/rascunho(?:\/(enviar))?$/.exec(rota);
+    if (rascunho) {
+      const telefone = rascunho[1]!;
+      if (!rascunho[2] && req.method === "PATCH") return json(await atendimento.salvarRascunho(telefone, await req.json().catch(() => null)));
+      if (!rascunho[2] && req.method === "DELETE") return json(await atendimento.descartarRascunho(telefone));
+      if (rascunho[2] === "enviar" && req.method === "POST") {
+        return json(await atendimento.enviarRascunho(telefone, await req.json().catch(() => null)), 201);
+      }
     }
     const conversa = /^whatsapp\/conversas\/(\d{8,15})(?:\/(lidas|mensagens|midia|modelo))?$/.exec(rota);
     if (conversa) {
@@ -391,6 +413,7 @@ export async function tratar(req: Request): Promise<Response> {
     if (e instanceof email.ErroEmail) return erro(e.message, e.status);
     if (e instanceof central.ErroLimite) return erro(e.message, 429);
     if (e instanceof prospeccao.ErroProspeccao) return erro(e.message, e.status);
+    if (e instanceof atendimento.ErroAtendimento) return erro(e.message, e.status);
     console.error(`[api] ${req.method} /${rota}`, e);
     if (/row read limit|free tier/i.test(String((e as Error)?.message ?? e)))
       return erro("O banco (D1) atingiu o limite diário de leituras do plano grátis. Volta sozinho às 21h (Brasília) ou ao migrar para o plano pago.", 503);
