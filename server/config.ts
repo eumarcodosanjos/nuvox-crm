@@ -13,6 +13,11 @@ export interface D1Like {
 
 let ambiente: Record<string, unknown> = {};
 
+/** Terceiro argumento do `fetch` do Worker. `waitUntil` continua depois do 200. */
+export interface ContextoExecucao {
+  waitUntil(promessa: Promise<unknown>): void;
+}
+
 export function definirAmbiente(env: Record<string, unknown>) {
   ambiente = env;
 }

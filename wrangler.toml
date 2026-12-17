@@ -12,6 +12,11 @@ preview_urls = false
 # (sem isto, todo deploy remove as do tipo "Texto"; os "Segredos" nunca são apagados).
 keep_vars = true
 
+# Webhook do agente Atendimento. Definir no painel (Variáveis e segredos), nunca neste arquivo:
+#   ATENDIMENTO_WEBHOOK_URL     texto    URL do POST quando chega mensagem de cliente
+#   ATENDIMENTO_WEBHOOK_SECRET  segredo  HMAC da assinatura X-Nuvox-Signature
+# Ausentes ou vazios: o CRM não avisa.
+
 [build]
 command = "npm run build"
 

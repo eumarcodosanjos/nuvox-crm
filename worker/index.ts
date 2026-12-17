@@ -19,7 +19,7 @@
  * Porta interna da Central: a WorkerEntrypoint "CentralIntegracao" (RPC por service binding).
  */
 import { sincronizarAcademia, versoesAcademia, type CadastroAcademia } from "../server/funilAcademia.js";
-import { definirAmbiente } from "../server/config.js";
+import { definirAmbiente, type ContextoExecucao } from "../server/config.js";
 import { tratar } from "../server/rotas.js";
 import { autorizarCRM } from "./auth.js";
 import { accessConfigurado, verificarAccess } from "./access.js";
@@ -28,7 +28,16 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { ErroValidacao } from "../server/leads.js";
 import { ErroLimite, contarChamada, listarRefs, receberLead, receberTarefa, registrarCiclo, resumo } from "../server/central.js";
 
-type Ambiente = Record<string, unknown> & { ASSETS?: { fetch: (r: Request) => Promise<Response> } };
+/**
+ * Bindings, variáveis e segredos do Worker.
+ * `ATENDIMENTO_WEBHOOK_*` ficam no painel da Cloudflare (não commitar o segredo).
+ * Os dois ausentes ou vazios: o CRM não avisa o agente Atendimento.
+ */
+type Ambiente = Record<string, unknown> & {
+  ASSETS?: { fetch: (r: Request) => Promise<Response> };
+  ATENDIMENTO_WEBHOOK_URL?: string;
+  ATENDIMENTO_WEBHOOK_SECRET?: string;
+};
 
 function negar(status: number, motivo: string) {
   return new Response(JSON.stringify({ erro: motivo }), {
@@ -50,7 +59,7 @@ function paginaSemAcesso(status: number) {
 }
 
 export default {
-  async fetch(request: Request, env: Ambiente): Promise<Response> {
+  async fetch(request: Request, env: Ambiente, ctx: ContextoExecucao): Promise<Response> {
     definirAmbiente(env);
     const url = new URL(request.url);
     const comAccess = accessConfigurado(env);
@@ -73,16 +82,16 @@ export default {
     if (rotaDeServico(rota)) {
       const decisao = await autorizarRotaServico(request, env, rota);
       if (decisao.tipo !== "liberar") return negar(decisao.tipo === "negar" ? decisao.status : 403, decisao.tipo === "negar" ? decisao.motivo : "Acesso negado.");
-      return tratar(request);
+      return tratar(request, ctx);
     }
 
-    if (publica(rota)) return tratar(request);
+    if (publica(rota)) return tratar(request, ctx);
 
     // ── API privada ──
     if (!comAccess) {
       const negada = await autorizarCRM(request, env, rota);
       if (negada) return negada;
-      return tratar(request);
+      return tratar(request, ctx);
     }
 
     // Com Access: login é o do Access; estas rotas só existem para a tela de login antiga.
@@ -96,7 +105,7 @@ export default {
       return negar(403, "Origem da solicitação inválida.");
     }
     if (rota === "/api/auth/session") return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
-    return tratar(request);
+    return tratar(request, ctx);
   },
 };
 

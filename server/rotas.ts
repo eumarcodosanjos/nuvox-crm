@@ -77,6 +77,7 @@
  *   POST   /api/atendimento/conversas/:telefone/tratada       marca a conversa como tratada até a última mensagem
  *   POST   /api/atendimento/conversas/:telefone/mensagens     { texto } só com configuracoes.atendimento_envio = ligado
  */
+import type { ContextoExecucao } from "./config.js";
 import { ErroBanco } from "./db.js";
 import { tratarKime } from "./kime.js";
 import * as dash from "./dashboard.js";
@@ -117,7 +118,7 @@ function rotaDe(url: URL): string {
   return url.pathname.replace(/^\/api\/?/, "").replace(/^\/+|\/+$/g, "");
 }
 
-export async function tratar(req: Request): Promise<Response> {
+export async function tratar(req: Request, ctx?: ContextoExecucao): Promise<Response> {
   const url = new URL(req.url);
   const rota = rotaDe(url);
   const periodo = periodoValido(url.searchParams.get("periodo"));
@@ -153,7 +154,7 @@ export async function tratar(req: Request): Promise<Response> {
     if (rota.startsWith("atendimento/")) return await atendimento.tratarAtendimento(req, rota);
     if (rota === "whatsapp/webhook") {
       if (req.method === "GET") return whatsapp.verificarWebhook(url);
-      if (req.method === "POST") return await whatsapp.receberWebhook(req);
+      if (req.method === "POST") return await whatsapp.receberWebhook(req, ctx);
     }
     // E-mail (Amazon SES). O descadastro é público: o link vai no e-mail e o Gmail/Yahoo fazem POST de um clique.
     if (rota === "email/descadastro" && (req.method === "GET" || req.method === "POST")) return await email.descadastro(req);
