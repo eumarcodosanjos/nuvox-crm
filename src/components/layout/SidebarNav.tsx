@@ -63,7 +63,7 @@ function Itens({ aoNavegar, naoLidas }: { aoNavegar?: () => void; naoLidas: numb
               <span className="ml-auto min-w-6 shrink-0 rounded-full bg-limao px-1.5 text-center text-xs font-semibold leading-6 text-podio">
                 <span aria-hidden>{naoLidas > 99 ? "99+" : naoLidas}</span>
                 <span className="sr-only">
-                  {naoLidas} {naoLidas === 1 ? "mensagem não lida" : "mensagens não lidas"}
+                  {naoLidas} {naoLidas === 1 ? "conversa com mensagem não lida" : "conversas com mensagens não lidas"}
                 </span>
               </span>
             )}
