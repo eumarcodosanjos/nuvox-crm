@@ -9,6 +9,7 @@ export function KpiCard({
   detalhe,
   destaque = false,
   carregando = false,
+  aoClicar,
   children,
 }: {
   rotulo: string;
@@ -16,13 +17,29 @@ export function KpiCard({
   detalhe?: ReactNode;
   destaque?: boolean;
   carregando?: boolean;
+  /** Com isto o card vira um botão (abre "quem compõe este número"). */
+  aoClicar?: () => void;
   children?: ReactNode;
 }) {
   return (
     <article
-      className="flex min-w-0 flex-col border border-borda bg-superficie p-5"
+      className={cn(
+        "flex min-w-0 flex-col border border-borda bg-superficie p-5",
+        aoClicar && !carregando && "cursor-pointer transition-colors hover:border-apoio focus-visible:outline focus-visible:outline-2 focus-visible:outline-limao",
+      )}
       style={{ containerType: "inline-size" }}
       aria-busy={carregando || undefined}
+      {...(aoClicar && !carregando
+        ? {
+            role: "button",
+            tabIndex: 0,
+            "aria-label": `${rotulo}: ver quem compõe`,
+            onClick: aoClicar,
+            onKeyDown: (e: React.KeyboardEvent) => {
+              if (e.key === "Enter" || e.key === " ") { e.preventDefault(); aoClicar(); }
+            },
+          }
+        : {})}
     >
       <h3 className="rotulo">{rotulo}</h3>
       {carregando ? (
@@ -43,6 +60,7 @@ export function KpiCard({
             {valor}
           </p>
           {detalhe && <p className="mt-2 text-sm text-apoio">{detalhe}</p>}
+          {aoClicar && <p className="mt-2 text-[11px] font-semibold uppercase tracking-rotulo text-apoio">Ver quem são →</p>}
           {children}
         </>
       )}

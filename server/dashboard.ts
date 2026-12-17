@@ -9,6 +9,9 @@
 import { valorNegocio } from "../src/lib/negocio.js";
 import type {
   DashboardKpis,
+  DetalheIndicador,
+  ItemDetalheIndicador,
+  TipoDetalheIndicador,
   Etapa,
   FunilEtapa,
   FunilResposta,
@@ -246,4 +249,62 @@ export async function origemLeads(periodo: Periodo, produto: FiltroProduto = nul
   return ORIGENS.map((origem) => ({ origem, quantidade: mapa.get(origem) ?? 0 })).sort(
     (a, b) => b.quantidade - a.quantidade,
   );
+}
+
+/** Quem compõe cada número dos indicadores (clique no card do Dashboard). */
+export async function detalheIndicador(
+  tipo: TipoDetalheIndicador,
+  periodo: Periodo,
+  produto: FiltroProduto = null,
+): Promise<DetalheIndicador> {
+  if (tipo === "recorrente") {
+    const linhas = await consultar<{
+      lead_id: number; nome: string; organizacao: string | null; produto: string; cor: string;
+      valor_mensal: number; inicio: string;
+    }>(
+      `SELECT li.lead_id, l.nome, l.organizacao, p.nome AS produto, p.cor, li.valor_mensal, li.inicio
+         FROM licencas li
+         JOIN leads l ON l.id = li.lead_id
+         JOIN produtos p ON p.id = li.produto_id
+        WHERE li.ativa = 1 AND (? IS NULL OR li.produto_id = ?)
+        ORDER BY li.valor_mensal DESC, l.nome`,
+      [produto, produto],
+    );
+    const itens: ItemDetalheIndicador[] = linhas.map((r) => ({
+      leadId: r.lead_id, nome: r.nome, organizacao: r.organizacao, produto: r.produto, produtoCor: r.cor,
+      valor: r.valor_mensal, composicao: "mensalidade da licença ativa", data: r.inicio,
+    }));
+    return { tipo, total: itens.reduce((t, i) => t + i.valor, 0), itens };
+  }
+
+  const i = intervalo(periodo);
+  const linhas = await consultar<{
+    lead_id: number; nome: string; organizacao: string | null; produto: string; cor: string;
+    valor_implantacao: number; valor_mensal: number; valor_avulso: number; fechado_em: string;
+  }>(
+    `SELECT n.lead_id, l.nome, l.organizacao, p.nome AS produto, p.cor,
+            n.valor_implantacao, n.valor_mensal, n.valor_avulso, n.fechado_em
+       FROM negocios n
+       JOIN leads l ON l.id = n.lead_id
+       JOIN produtos p ON p.id = n.produto_id
+      WHERE n.etapa = 'fechado' AND n.fechado_em >= ? AND n.fechado_em < ?
+        AND (? IS NULL OR n.produto_id = ?)`,
+    [i.inicio, i.fim, produto, produto],
+  );
+  const itens: ItemDetalheIndicador[] = linhas
+    .filter((r) => tipo === "fechado" || r.valor_implantacao > 0)
+    .map((r) => {
+      const partes: string[] = [];
+      if (r.valor_implantacao > 0) partes.push("implantação");
+      if (r.valor_mensal > 0) partes.push("12× mensalidade");
+      if (r.valor_avulso > 0) partes.push("avulso");
+      return {
+        leadId: r.lead_id, nome: r.nome, organizacao: r.organizacao, produto: r.produto, produtoCor: r.cor,
+        valor: tipo === "fechado" ? valorNegocio(r) : r.valor_implantacao,
+        composicao: tipo === "fechado" ? (partes.join(" + ") || "sem valor preenchido") : "valor de implantação",
+        data: r.fechado_em,
+      };
+    })
+    .sort((a, b) => b.valor - a.valor || a.nome.localeCompare(b.nome));
+  return { tipo, total: itens.reduce((t, x) => t + x.valor, 0), itens };
 }

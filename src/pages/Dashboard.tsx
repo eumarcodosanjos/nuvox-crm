@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { Bloco } from "@/components/dashboard/Bloco";
 import { Erro, SkeletonLinhas, Vazio } from "@/components/dashboard/Estados";
 import { FunilBarra } from "@/components/dashboard/FunilBarra";
+import { DetalheIndicador } from "@/components/dashboard/DetalheIndicador";
 import { KpiCard } from "@/components/dashboard/KpiCard";
 import { MetaDegraus } from "@/components/dashboard/MetaDegraus";
 import { OrigemBarra } from "@/components/dashboard/OrigemBarra";
@@ -30,7 +32,7 @@ import {
   ROTULO_ORIGEM,
   saudacao,
 } from "@/lib/formato";
-import type { DashboardKpis, OrigemLeads, Periodo } from "@/lib/tipos";
+import type { DashboardKpis, OrigemLeads, Periodo, TipoDetalheIndicador } from "@/lib/tipos";
 import { USUARIO } from "@/lib/usuario";
 import { cn } from "@/lib/utils";
 
@@ -117,6 +119,7 @@ function FiltroPeriodo({ valor, aoMudar }: { valor: Periodo; aoMudar: (p: Period
 function Indicadores({ periodo, tituloPeriodo }: { periodo: Periodo; tituloPeriodo: string }) {
   const [produto] = useProdutoSelecionado();
   const { data, isPending, isError, error, refetch } = useDashboardKpis(periodo, produto);
+  const [detalhe, setDetalhe] = useState<TipoDetalheIndicador | null>(null);
 
   if (isError) {
     return (
@@ -128,10 +131,11 @@ function Indicadores({ periodo, tituloPeriodo }: { periodo: Periodo; tituloPerio
 
   return (
     <>
-    <IndicadoresCelular dados={data} carregando={isPending} tituloPeriodo={tituloPeriodo} geral={produto != null} />
+    <IndicadoresCelular dados={data} carregando={isPending} tituloPeriodo={tituloPeriodo} geral={produto != null} aoAbrir={setDetalhe} />
     <div className="hidden gap-4 sm:grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))" }}>
       <KpiCard
         carregando={isPending}
+        aoClicar={() => setDetalhe("recorrente")}
         rotulo="Receita recorrente"
         valor={data && moeda(data.receitaRecorrente.valor)}
         detalhe={data && `por mês · ${plural(data.receitaRecorrente.clientes, "cliente", "clientes")}`}
@@ -145,6 +149,7 @@ function Indicadores({ periodo, tituloPeriodo }: { periodo: Periodo; tituloPerio
       <KpiCard
         carregando={isPending}
         destaque
+        aoClicar={() => setDetalhe("fechado")}
         rotulo={`Fechado ${tituloPeriodo}`}
         valor={data && moeda(data.fechadoPeriodo.valor)}
         detalhe={data && plural(data.fechadoPeriodo.negocios, "negócio fechado", "negócios fechados")}
@@ -153,11 +158,13 @@ function Indicadores({ periodo, tituloPeriodo }: { periodo: Periodo; tituloPerio
       </KpiCard>
       <KpiCard
         carregando={isPending}
+        aoClicar={() => setDetalhe("implantacoes")}
         rotulo="Implantações"
         valor={data?.implantacoes.quantidade}
         detalhe={data && `${moeda(data.implantacoes.valor)} em implantação ${tituloPeriodo}`}
       />
     </div>
+    <DetalheIndicador tipo={detalhe} periodo={periodo} tituloPeriodo={tituloPeriodo} produto={produto} aoFechar={() => setDetalhe(null)} />
     </>
   );
 }
@@ -168,7 +175,9 @@ function IndicadoresCelular({
   carregando,
   tituloPeriodo,
   geral,
+  aoAbrir,
 }: {
+  aoAbrir: (t: TipoDetalheIndicador) => void;
   dados: DashboardKpis | undefined;
   carregando: boolean;
   tituloPeriodo: string;
@@ -181,6 +190,7 @@ function IndicadoresCelular({
           valor: moedaCurta(dados.receitaRecorrente.valor),
           completo: moeda(dados.receitaRecorrente.valor),
           detalhe: `por mês · ${plural(dados.receitaRecorrente.clientes, "cliente", "clientes")}`,
+          aoClicar: () => aoAbrir("recorrente"),
         },
         {
           rotulo: "Pipeline aberto",
@@ -194,12 +204,14 @@ function IndicadoresCelular({
           completo: moeda(dados.fechadoPeriodo.valor),
           detalhe: plural(dados.fechadoPeriodo.negocios, "negócio", "negócios"),
           destaque: true,
+          aoClicar: () => aoAbrir("fechado"),
         },
         {
           rotulo: "Implantações",
           valor: String(dados.implantacoes.quantidade),
           completo: plural(dados.implantacoes.quantidade, "implantação", "implantações"),
           detalhe: `${moedaCurta(dados.implantacoes.valor)} ${tituloPeriodo}`,
+          aoClicar: () => aoAbrir("implantacoes"),
         },
       ]
     : null;

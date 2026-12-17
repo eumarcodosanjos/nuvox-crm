@@ -11,6 +11,8 @@ export interface CelulaIndicador {
   completo: string;
   detalhe: string;
   destaque?: boolean;
+  /** Toque na célula: abre "quem compõe este número". */
+  aoClicar?: () => void;
 }
 
 /**
@@ -41,8 +43,10 @@ export function IndicadoresCompactos({
         {lista.map((c, i) => (
           <div
             key={c?.rotulo ?? i}
+            {...(c?.aoClicar ? { role: "button", tabIndex: 0, onClick: c.aoClicar, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); c.aoClicar?.(); } } } : {})}
             className={cn(
               "min-w-0 px-3.5 py-3",
+              c?.aoClicar && "cursor-pointer active:bg-borda/40",
               i % 2 === 0 && "border-r border-borda",
               i < lista.length - 2 && "border-b border-borda",
             )}

@@ -7,6 +7,7 @@
  *   GET    /api/produtos                  id, nome, cor e modelo de cobrança
  *   (as rotas do dashboard aceitam &produto=<id> para filtrar por produto)
  *   GET    /api/dashboard/kpis?periodo=mes
+ *   GET    /api/dashboard/detalhe?tipo=recorrente|fechado|implantacoes&periodo=mes   quem compõe cada número
  *   GET    /api/dashboard/funil?periodo=mes
  *   GET    /api/dashboard/propostas-vencendo
  *   GET    /api/dashboard/tarefas-hoje
@@ -250,6 +251,11 @@ export async function tratar(req: Request, ctx?: ContextoExecucao): Promise<Resp
           return json(await dash.listarProdutos());
         case "dashboard/kpis":
           return json(await dash.kpis(periodo, produto));
+        case "dashboard/detalhe": {
+          const tipo = url.searchParams.get("tipo");
+          if (tipo !== "recorrente" && tipo !== "fechado" && tipo !== "implantacoes") return erro("Tipo inválido.", 400);
+          return json(await dash.detalheIndicador(tipo, periodo, produto));
+        }
         case "dashboard/funil":
           return json(await dash.funil(periodo, produto));
         case "dashboard/propostas-vencendo":

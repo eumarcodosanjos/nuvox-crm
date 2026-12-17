@@ -40,6 +40,29 @@ export type Periodo = "hoje" | "semana" | "mes" | "ano";
 
 /* ── Respostas da API do Dashboard ──────────────────────────────── */
 
+export type TipoDetalheIndicador = "recorrente" | "fechado" | "implantacoes";
+
+/** Uma linha da lista "quem compõe este número" do Dashboard. */
+export interface ItemDetalheIndicador {
+  leadId: number;
+  nome: string;
+  organizacao: string | null;
+  produto: string;
+  produtoCor: string;
+  /** Centavos: mensalidade, valor do negócio ou valor da implantação, conforme o indicador. */
+  valor: number;
+  /** Explica de onde vem o valor ("mensal", "implantação + 12× mensal"). */
+  composicao: string;
+  /** ISO: início da licença ou data do fechamento. */
+  data: string | null;
+}
+
+export interface DetalheIndicador {
+  tipo: TipoDetalheIndicador;
+  total: number;
+  itens: ItemDetalheIndicador[];
+}
+
 export interface DashboardKpis {
   receitaRecorrente: { valor: number; clientes: number };
   pipelineAberto: { valor: number; negocios: number };
