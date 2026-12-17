@@ -1,12 +1,13 @@
 /**
  * Consultas do Dashboard.
  *
- * Os valores de negócio são somados em TypeScript com valorNegocio(), para que a
- * regra exista em um lugar só. Com o volume de um CRM comercial (centenas ou
- * poucos milhares de negócios) isso é instantâneo. Se crescer muito, dá para
- * levar a mesma conta para SQL.
+ * Os valores de negócio são somados em TypeScript, para que a regra exista em
+ * um lugar só. valorNegocio() é o valor do contrato (pipeline, funil, ticket).
+ * valorFechadoCaixa() é o card de fechados: implantação + avulso, sem a mensalidade.
+ * O MRR e o custo mensal usam as funções de src/lib/financeiro.ts.
  */
-import { valorNegocio } from "../src/lib/negocio.js";
+import { custoMensal, resultadoLiquido, resumirMrr, type CustoMensal } from "../src/lib/financeiro.js";
+import { valorFechadoCaixa, valorNegocio } from "../src/lib/negocio.js";
 import type {
   DashboardKpis,
   DetalheIndicador,
@@ -23,7 +24,7 @@ import type {
   PropostaVencendo,
   TarefaHoje,
 } from "../src/lib/tipos.js";
-import { consultar } from "./db.js";
+import { consultar, tabelaExiste } from "./db.js";
 import { dataHojeSP, intervalo, primeiroDiaDoMesSP } from "./periodo.js";
 
 interface LinhaNegocio {
@@ -46,6 +47,8 @@ const doProduto = <T extends { produto_id: number }>(lista: T[], produto: Filtro
   produto == null ? lista : lista.filter((n) => n.produto_id === produto);
 
 const soma = (ns: LinhaNegocio[]) => ns.reduce((t, n) => t + valorNegocio(n), 0);
+/** Fechados no período: só o que entrou de implantação e avulso. */
+const somaCaixa = (ns: LinhaNegocio[]) => ns.reduce((t, n) => t + valorFechadoCaixa(n), 0);
 const noIntervalo = (iso: string | null, i: { inicio: string; fim: string }) =>
   !!iso && iso >= i.inicio && iso < i.fim;
 
@@ -56,15 +59,24 @@ function carregarNegocios() {
   );
 }
 
+async function carregarCustos(): Promise<CustoMensal[]> {
+  // Antes da migration 0026 o dashboard segue no ar, com custo zero.
+  if (!(await tabelaExiste("custos"))) return [];
+  return consultar<CustoMensal & { ativo: number }>(
+    `SELECT valor, recorrencia, ativo, competencia FROM custos`,
+  );
+}
+
 export async function kpis(periodo: Periodo, produto: FiltroProduto = null): Promise<DashboardKpis> {
-  const [todos, [licencas], [meta]] = await Promise.all([
+  const hoje = dataHojeSP();
+  const [todos, licencas, [meta], custos] = await Promise.all([
     carregarNegocios(),
-    consultar<{ valor: number; clientes: number }>(
-      `SELECT COALESCE(SUM(valor_mensal), 0) AS valor, COUNT(DISTINCT lead_id) AS clientes
-         FROM licencas WHERE ativa = 1 AND (? IS NULL OR produto_id = ?)`,
+    consultar<{ valor_mensal: number; lead_id: number; ativa: number; inicio: string }>(
+      `SELECT valor_mensal, lead_id, ativa, inicio FROM licencas WHERE (? IS NULL OR produto_id = ?)`,
       [produto, produto],
     ),
     consultar<{ valor: number }>(`SELECT valor FROM metas WHERE mes = ?`, [primeiroDiaDoMesSP()]),
+    carregarCustos(),
   ]);
 
   const doPeriodo = intervalo(periodo);
@@ -73,15 +85,19 @@ export async function kpis(periodo: Periodo, produto: FiltroProduto = null): Pro
   const abertos = negocios.filter((n) => ABERTAS.includes(n.etapa));
   const fechados = negocios.filter((n) => n.etapa === "fechado");
   const fechadosPeriodo = fechados.filter((n) => noIntervalo(n.fechado_em, doPeriodo));
-  // A meta é uma só para a empresa: compara com o fechado no mês de TODOS os produtos.
-  const fechadoMes = soma(todos.filter((n) => n.etapa === "fechado" && noIntervalo(n.fechado_em, doMes)));
+  // A meta é uma só para a empresa: compara com o caixa fechado no mês de TODOS os produtos.
+  const fechadoMes = somaCaixa(todos.filter((n) => n.etapa === "fechado" && noIntervalo(n.fechado_em, doMes)));
   const comImplantacao = fechadosPeriodo.filter((n) => n.valor_implantacao > 0);
   const valorMeta = meta?.valor ?? null;
+  const mrr = resumirMrr(licencas, hoje);
+  const custo = custoMensal(custos, hoje);
 
   return {
-    receitaRecorrente: { valor: licencas?.valor ?? 0, clientes: licencas?.clientes ?? 0 },
+    receitaRecorrente: mrr,
+    custoMensal: custo,
+    resultadoLiquido: resultadoLiquido(mrr.valor, custo.valor),
     pipelineAberto: { valor: soma(abertos), negocios: abertos.length },
-    fechadoPeriodo: { valor: soma(fechadosPeriodo), negocios: fechadosPeriodo.length },
+    fechadoPeriodo: { valor: somaCaixa(fechadosPeriodo), negocios: fechadosPeriodo.length },
     meta: {
       valor: valorMeta,
       fechadoMes,

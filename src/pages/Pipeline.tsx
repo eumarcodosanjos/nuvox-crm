@@ -320,7 +320,7 @@ function Indicadores({ produto }: { produto: number | null }) {
         destaque
         rotulo="Fechado no mês"
         valor={data && moeda(data.fechadoPeriodo.valor)}
-        detalhe={data && plural(data.fechadoPeriodo.negocios, "negócio fechado", "negócios fechados")}
+        detalhe={data && `${plural(data.fechadoPeriodo.negocios, "negócio fechado", "negócios fechados")} · implantação e avulso`}
       />
       <KpiCard
         carregando={isPending}
@@ -357,7 +357,7 @@ function FaixaIndicadores({
           rotulo: "Fechado no mês",
           valor: moedaCurta(dados.fechadoPeriodo.valor),
           completo: moeda(dados.fechadoPeriodo.valor),
-          detalhe: plural(dados.fechadoPeriodo.negocios, "negócio", "negócios"),
+          detalhe: `${plural(dados.fechadoPeriodo.negocios, "negócio", "negócios")} · sem mensal`,
           destaque: true,
         },
       ]

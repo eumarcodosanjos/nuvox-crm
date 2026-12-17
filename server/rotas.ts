@@ -47,6 +47,8 @@
  *   POST /api/campanhas/:id/reenviar-falhas
  *   GET /api/push/chave, POST /api/push/inscrever|cancelar { endpoint }   aviso no celular
  *   PATCH  /api/tarefas/:id            { concluida: boolean }
+ *   GET|POST /api/parcelas, PATCH|DELETE /api/parcelas/:id   recebimentos (valores diferentes)
+ *   GET|POST /api/custos, PATCH|DELETE /api/custos/:id       despesas mensais, anuais e avulsas
  *
  *   WhatsApp (veja server/whatsapp.ts):
  *   GET    /api/whatsapp/webhook                       verificação da Meta (hub.challenge)
@@ -99,6 +101,7 @@ import * as contratos from "./contratos.js";
 import * as propostas from "./propostas.js";
 import { conversar as conversarContrato } from "./assistente.js";
 import { consultarCnpj } from "./cnpj.js";
+import * as financeiro from "./financeiro.js";
 
 const json = (dados: unknown, status = 200) =>
   new Response(JSON.stringify(dados), {
@@ -404,6 +407,29 @@ export async function tratar(req: Request, ctx?: ContextoExecucao): Promise<Resp
       }
     }
 
+    if (rota === "parcelas" && req.method === "GET") return json(await financeiro.listarParcelas());
+    if (rota === "parcelas" && req.method === "POST") return json(await financeiro.criarParcela(await req.json().catch(() => null)), 201);
+    const parcela = /^parcelas\/(\d+)$/.exec(rota);
+    if (parcela) {
+      const id = Number(parcela[1]);
+      if (req.method === "PATCH") {
+        const salvo = await financeiro.atualizarParcela(id, await req.json().catch(() => null));
+        return salvo ? json(salvo) : erro("Parcela não encontrada.", 404);
+      }
+      if (req.method === "DELETE") return (await financeiro.excluirParcela(id)) ? json({ ok: true }) : erro("Parcela não encontrada.", 404);
+    }
+    if (rota === "custos" && req.method === "GET") return json(await financeiro.listarCustos());
+    if (rota === "custos" && req.method === "POST") return json(await financeiro.criarCusto(await req.json().catch(() => null)), 201);
+    const custo = /^custos\/(\d+)$/.exec(rota);
+    if (custo) {
+      const id = Number(custo[1]);
+      if (req.method === "PATCH") {
+        const salvo = await financeiro.atualizarCusto(id, await req.json().catch(() => null));
+        return salvo ? json(salvo) : erro("Custo não encontrado.", 404);
+      }
+      if (req.method === "DELETE") return (await financeiro.excluirCusto(id)) ? json({ ok: true }) : erro("Custo não encontrado.", 404);
+    }
+
     const tarefa = /^tarefas\/(\d+)$/.exec(rota);
     if (tarefa && req.method === "PATCH") {
       const corpo = (await req.json().catch(() => null)) as { concluida?: unknown } | null;
@@ -421,6 +447,7 @@ export async function tratar(req: Request, ctx?: ContextoExecucao): Promise<Resp
     if (e instanceof central.ErroLimite) return erro(e.message, 429);
     if (e instanceof prospeccao.ErroProspeccao) return erro(e.message, e.status);
     if (e instanceof atendimento.ErroAtendimento) return erro(e.message, e.status);
+    if (e instanceof financeiro.ErroFinanceiro) return erro(e.message, e.status);
     console.error(`[api] ${req.method} /${rota}`, e);
     if (/row read limit|free tier/i.test(String((e as Error)?.message ?? e)))
       return erro("O banco (D1) atingiu o limite diário de leituras do plano grátis. Volta sozinho às 21h (Brasília) ou ao migrar para o plano pago.", 503);

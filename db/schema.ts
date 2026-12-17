@@ -36,6 +36,8 @@ export const ORIGENS = ["whatsapp", "instagram", "indicacao", "site", "outro"] a
 export const ETAPAS = ["novo", "contato", "proposta", "negociacao", "fechado", "perdido"] as const;
 export const STATUS_PROPOSTA = ["aberta", "aceita", "recusada", "vencida"] as const;
 export const CANAIS = ["whatsapp", "email", "video", "ligacao", "financeiro"] as const;
+export const STATUS_PARCELA = ["pendente", "pago"] as const;
+export const RECORRENCIAS_CUSTO = ["mensal", "anual", "avulsa"] as const;
 
 /** Reservada para quando o CRM tiver login. Hoje não é usada (CRM de uso pessoal). */
 export const usuarios = sqliteTable("usuarios", {
@@ -546,6 +548,63 @@ export const prospectos = sqliteTable(
     uniqueIndex("prospectos_ref_externa_idx").on(t.ref_externa),
     index("prospectos_status_idx").on(t.status, t.produto),
     index("prospectos_uf_idx").on(t.uf, t.cidade),
+  ],
+);
+
+/**
+ * Parcelas / recebimentos de um cliente (e, quando houver, de um negócio).
+ * Cada linha tem o próprio valor e vencimento — não precisa dividir o total em partes iguais.
+ */
+export const parcelas = sqliteTable(
+  "parcelas",
+  {
+    id: id(),
+    lead_id: integer("lead_id").notNull().references(() => leads.id, { onDelete: "cascade" }),
+    negocio_id: integer("negocio_id").references(() => negocios.id, { onDelete: "set null" }),
+    valor: integer("valor").notNull(),
+    /** 'YYYY-MM-DD'. */
+    vencimento: text("vencimento").notNull(),
+    status: text("status", { enum: STATUS_PARCELA }).notNull().default("pendente"),
+    /** 'YYYY-MM-DD' de quando foi pago. Null enquanto pendente. */
+    pago_em: text("pago_em"),
+    observacao: text("observacao"),
+    created_at: text("created_at").notNull().default(agora),
+  },
+  (t) => [
+    check("parcelas_status_check", sql`${t.status} IN (${lista(STATUS_PARCELA)})`),
+    check("parcelas_valor_check", sql`${t.valor} >= 0`),
+    check("parcelas_vencimento_check", sql`${t.vencimento} = date(${t.vencimento})`),
+    check("parcelas_pago_em_check", sql`${t.pago_em} IS NULL OR ${t.pago_em} = date(${t.pago_em})`),
+    index("parcelas_lead_idx").on(t.lead_id),
+    index("parcelas_negocio_idx").on(t.negocio_id),
+    index("parcelas_vencimento_idx").on(t.vencimento),
+  ],
+);
+
+/**
+ * Custos e despesas da Nuvox.
+ * recorrencia: mensal (entra todo mês), anual (valor ÷ 12 no custo mensal) ou avulsa
+ * (entra só no mês de `competencia`).
+ */
+export const custos = sqliteTable(
+  "custos",
+  {
+    id: id(),
+    categoria: text("categoria").notNull(),
+    descricao: text("descricao").notNull().default(""),
+    valor: integer("valor").notNull(),
+    recorrencia: text("recorrencia", { enum: RECORRENCIAS_CUSTO }).notNull(),
+    ativo: integer("ativo", { mode: "boolean" }).notNull().default(true),
+    /** 'YYYY-MM-DD'. Obrigatória na avulsa (define o mês). Nas outras, é só referência. */
+    competencia: text("competencia"),
+    created_at: text("created_at").notNull().default(agora),
+  },
+  (t) => [
+    check("custos_recorrencia_check", sql`${t.recorrencia} IN (${lista(RECORRENCIAS_CUSTO)})`),
+    check("custos_valor_check", sql`${t.valor} >= 0`),
+    check("custos_ativo_check", sql`${t.ativo} IN (0, 1)`),
+    check("custos_competencia_check", sql`${t.competencia} IS NULL OR ${t.competencia} = date(${t.competencia})`),
+    index("custos_ativo_idx").on(t.ativo),
   ],
 );
 

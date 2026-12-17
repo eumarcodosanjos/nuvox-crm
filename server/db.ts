@@ -11,6 +11,15 @@ export type Parametro = string | number | null;
 
 export class ErroBanco extends Error {}
 
+/** A migration nova pode ainda não ter rodado. O nome é parâmetro, nunca entra no SQL. */
+export async function tabelaExiste(nome: string): Promise<boolean> {
+  const [linha] = await consultar<{ ok: number }>(
+    `SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?`,
+    [nome],
+  );
+  return !!linha;
+}
+
 export async function consultar<T = Linha>(sql: string, params: Parametro[] = []): Promise<T[]> {
   const d1 = bindingD1();
   if (d1) return (await d1.prepare(sql).bind(...params).all<T>()).results;

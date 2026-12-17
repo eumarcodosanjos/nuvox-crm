@@ -5,6 +5,66 @@ import { apenasDigitos, cnpjValido, formatarCnpj, type DadosCnpj } from "@/lib/c
 import { escopoPadrao, itensDe, MODELOS, totais, type ChaveModelo, type DadosContrato, type ItemContrato } from "@/lib/contratos/modelos";
 import { cn } from "@/lib/utils";
 
+const reais = (centavos: number) => (centavos / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+/** Parcelas do PDF com valor e data próprios. Vazio = o saldo é dividido em partes iguais. */
+function ParcelasDiferentes({
+  d,
+  saldo,
+  aoMudar,
+  desabilitado,
+}: {
+  d: DadosContrato;
+  saldo: number;
+  aoMudar: (parte: Partial<DadosContrato>) => void;
+  desabilitado?: boolean;
+}) {
+  const lista = d.parcelasCustomizadas ?? [];
+  const salvar = (prox: { valor: number; vencimento: string }[]) => aoMudar({ parcelasCustomizadas: prox.length ? prox : undefined });
+  const soma = lista.reduce((t, p) => t + p.valor, 0);
+  return (
+    <div className="flex flex-col gap-3 border border-borda bg-podio p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-semibold text-tatame">Parcelas com valores diferentes</span>
+        {!desabilitado && (
+          <button
+            type="button"
+            className="min-h-11 px-2 text-xs font-semibold text-tatame hover:text-limao"
+            onClick={() => salvar([...lista, { valor: 0, vencimento: d.principalPrimeiroVencimento }])}
+          >
+            + Parcela
+          </button>
+        )}
+      </div>
+      <p className="text-xs text-apoio">
+        Sem parcelas aqui, o saldo de {reais(saldo)} é dividido em partes iguais. Com pelo menos uma parcela preenchida, o PDF usa estes valores e vencimentos.
+      </p>
+      {lista.map((p, i) => (
+        <div key={`${lista.length}-${i}`} className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
+          <CampoMoeda rotulo={`Parcela ${i + 1}`} centavos={p.valor} desabilitado={desabilitado} aoMudar={(valor) => salvar(lista.map((item, j) => (j === i ? { ...item, valor } : item)))} />
+          <Campo rotulo="Vencimento">
+            <input
+              type="date"
+              className={campo}
+              disabled={desabilitado}
+              value={p.vencimento}
+              onChange={(e) => e.target.value && salvar(lista.map((item, j) => (j === i ? { ...item, vencimento: e.target.value } : item)))}
+            />
+          </Campo>
+          {!desabilitado && (
+            <button type="button" className="min-h-11 px-2 text-xs font-semibold text-apoio hover:text-alerta" onClick={() => salvar(lista.filter((_, j) => j !== i))}>
+              Remover
+            </button>
+          )}
+        </div>
+      ))}
+      {lista.length > 0 && soma !== saldo && (
+        <p className="text-xs text-alerta">A soma das parcelas ({reais(soma)}) é diferente do saldo ({reais(saldo)}).</p>
+      )}
+    </div>
+  );
+}
+
 const ROTULO_PRINCIPAL: Record<ChaveModelo, { rotulo: string; dica: string }> = {
   sistemas: { rotulo: "Valor do projeto (desenvolvimento)", dica: "Total, dividido nas parcelas abaixo." },
   academia: { rotulo: "Valor da licença (plano anual)", dica: "Deixe 0 se for só mensalidade." },
@@ -233,9 +293,12 @@ export function FormContrato({
                 Entrada já paga
               </label>
             )}
-            {numero("principalParcelas", "Nº de parcelas do saldo", 1, 60)}
+            {numero("principalParcelas", "Nº de parcelas do saldo", 1, 60, { dica: "Usado quando não há parcelas com valor diferente." })}
             {dataCampo("principalPrimeiroVencimento", "Vencimento da 1ª parcela")}
           </div>
+        )}
+        {tot.principal > 0 && (
+          <ParcelasDiferentes d={d} saldo={tot.principal - Math.min(d.entradaValor ?? 0, tot.principal)} aoMudar={aoMudar} desabilitado={desabilitado} />
         )}
         {tot.mensal > 0 && (
           <div className="grid gap-3 sm:grid-cols-2">

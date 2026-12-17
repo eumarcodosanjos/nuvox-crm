@@ -65,10 +65,54 @@ export interface DetalheIndicador {
 
 export interface DashboardKpis {
   receitaRecorrente: { valor: number; clientes: number };
+  /** Equivalente mensal dos custos ativos. Avulsa só entra no mês da competência. */
+  custoMensal: { valor: number; recorrente: number; avulsas: number };
+  /** receita recorrente − custo mensal. */
+  resultadoLiquido: number;
   pipelineAberto: { valor: number; negocios: number };
+  /** Implantação + avulso dos negócios fechados no período. Sem a mensalidade. */
   fechadoPeriodo: { valor: number; negocios: number };
   meta: { valor: number | null; fechadoMes: number; percentual: number | null };
   implantacoes: { quantidade: number; valor: number };
+}
+
+export type StatusParcela = "pendente" | "pago";
+export type RecorrenciaCusto = "mensal" | "anual" | "avulsa";
+
+export interface ParcelaRecebimento {
+  id: number;
+  leadId: number;
+  leadNome: string;
+  organizacao: string | null;
+  negocioId: number | null;
+  produto: string | null;
+  valor: number;
+  vencimento: string;
+  status: StatusParcela;
+  pagoEm: string | null;
+  observacao: string | null;
+}
+
+export interface ParcelasResposta {
+  parcelas: ParcelaRecebimento[];
+  totais: { pendente: number; pago: number; quantidade: number };
+}
+
+export interface CustoDespesa {
+  id: number;
+  categoria: string;
+  descricao: string;
+  valor: number;
+  recorrencia: RecorrenciaCusto;
+  ativo: boolean;
+  competencia: string | null;
+  /** O que este custo soma no card "Custo mensal" do mês corrente. */
+  equivalenteMensal: number;
+}
+
+export interface CustosResposta {
+  custos: CustoDespesa[];
+  resumo: { mes: string; valor: number; recorrente: number; avulsas: number };
 }
 
 /* ── Leads ──────────────────────────────────────────────────────── */
