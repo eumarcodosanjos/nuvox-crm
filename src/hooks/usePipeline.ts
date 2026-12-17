@@ -8,6 +8,7 @@ export function usePipeline() {
   return useQuery({
     queryKey: CHAVE,
     queryFn: () => api<NegocioPipeline[]>("pipeline"),
+    refetchInterval: 60_000,
   });
 }
 

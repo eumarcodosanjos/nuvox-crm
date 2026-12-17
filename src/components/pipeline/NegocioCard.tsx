@@ -47,6 +47,11 @@ export const CardConteudo = forwardRef<
           {negocio.organizacao}
         </p>
       )}
+      {negocio.statusAcademia && (
+        <span className="mt-1 inline-block rounded border border-borda px-2 py-0.5 text-xs font-medium text-tatame">
+          {negocio.statusAcademia}
+        </span>
+      )}
       {negocio.valor > 0 && <p className="num mt-1 text-sm font-semibold text-tatame">{moeda(negocio.valor)}</p>}
       {/* Última linha: tarefa à esquerda; WhatsApp e Reuniões ficam à direita, fora da área arrastável */}
       <p

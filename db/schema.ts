@@ -528,3 +528,12 @@ export const prospectos = sqliteTable(
     index("prospectos_uf_idx").on(t.uf, t.cidade),
   ],
 );
+
+export const funilAcademia = sqliteTable("funil_academia", {
+  usuario: text("usuario").primaryKey().notNull(),
+  negocio_id: integer("negocio_id").notNull().unique().references(() => negocios.id, { onDelete: "cascade" }),
+  teste_ate: text("teste_ate"),
+  pago_em: text("pago_em"),
+  cancelada: integer("cancelada").notNull(),
+  versao: text("versao").notNull(),
+});

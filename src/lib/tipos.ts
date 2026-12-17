@@ -138,6 +138,7 @@ export interface ProdutoResumo {
 }
 
 export interface NegocioPipeline {
+  statusAcademia?: "Em teste" | "Pagamento confirmado" | "Cancelada" | null;
   id: number;
   leadId: number;
   /** Telefone do lead, como cadastrado. */
