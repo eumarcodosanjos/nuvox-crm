@@ -14,6 +14,8 @@ const Tarefas = lazy(() => import("@/pages/Tarefas"));
 const Contratos = lazy(() => import("@/pages/Contratos"));
 const Propostas = lazy(() => import("@/pages/Propostas"));
 const Prospeccao = lazy(() => import("@/pages/Prospeccao"));
+const Parcelas = lazy(() => import("@/pages/Parcelas"));
+const Custos = lazy(() => import("@/pages/Custos"));
 
 const EM_BREVE = ["clientes", "relatorios"];
 
@@ -74,6 +76,8 @@ export default function App() {
             />
           ))}
           <Route path="/tarefas" element={<Suspense fallback={null}><Tarefas /></Suspense>} />
+          <Route path="/parcelas" element={<Suspense fallback={null}><Parcelas /></Suspense>} />
+          <Route path="/custos" element={<Suspense fallback={null}><Custos /></Suspense>} />
           <Route path="/prospeccao" element={<Suspense fallback={null}><Prospeccao /></Suspense>} />
           <Route path="/reunioes/:id" element={<Suspense fallback={null}><ReunioesKime /></Suspense>} />
           {EM_BREVE.map((rota) => (

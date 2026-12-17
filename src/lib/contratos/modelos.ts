@@ -49,6 +49,12 @@ export interface DadosContrato {
   principalValor: number;
   principalParcelas: number;
   principalPrimeiroVencimento: string; // AAAA-MM-DD
+  /**
+   * Parcelas do saldo com valor e vencimento próprios.
+   * Ausente ou vazia: o saldo é dividido em `principalParcelas` partes iguais
+   * (a última fica com o resto), mês a mês a partir do primeiro vencimento.
+   */
+  parcelasCustomizadas?: ParcelaCronograma[];
   /** Parte do principal paga (ou a pagar) como entrada, em centavos; o saldo vai nas parcelas. 0 = sem entrada. */
   entradaValor: number;
   entradaData: string; // AAAA-MM-DD
@@ -183,36 +189,62 @@ function textoEntrada(d: DadosContrato): string {
 /** Número de parcelas (feminino): 2 (duas), 21 (vinte e uma). */
 const nParcelas = (n: number) => numeroComExtenso(n).replace(/\bdois\b/g, "duas").replace(/\bum\b/g, "uma");
 
-function textoParcelas(d: DadosContrato, lista: number[]): string {
+/** Uma parcela do saldo: valor em centavos e vencimento AAAA-MM-DD. */
+export interface ParcelaCronograma {
+  valor: number;
+  vencimento: string;
+}
+
+/**
+ * Cronograma do saldo. Com `parcelasCustomizadas` preenchidas, usa esses valores e datas.
+ * Sem elas, divide o saldo em partes iguais (a última absorve o resto dos centavos).
+ */
+export function parcelasDoContrato(d: DadosContrato): ParcelaCronograma[] {
+  const custom = (d.parcelasCustomizadas ?? []).filter((p) => p.valor > 0 && dataValida(p.vencimento));
+  if (custom.length) {
+    return custom
+      .map((p) => ({ valor: Math.round(p.valor), vencimento: p.vencimento }))
+      .sort((a, b) => a.vencimento.localeCompare(b.vencimento) || a.valor - b.valor);
+  }
+  const saldo = d.principalValor - entradaDe(d);
+  return parcelasPrincipal(saldo, d.principalParcelas).map((valor, i) => ({
+    valor,
+    vencimento: addMeses(d.principalPrimeiroVencimento, i),
+  }));
+}
+
+function textoParcelas(d: DadosContrato, lista: ParcelaCronograma[]): string {
   const entrada = textoEntrada(d);
   if (entrada) {
     if (!lista.length) return `sendo ${entrada}, sem saldo a pagar`;
     return `sendo ${entrada}, e o saldo de ${moedaComExtenso(d.principalValor - entradaDe(d))} ${textoParcelas({ ...d, entradaValor: 0 }, lista)}`;
   }
-  if (lista.length === 1) return `em parcela única, com vencimento em ${fmtData(d.principalPrimeiroVencimento)}`;
-  const iguais = lista.every((v) => v === lista[0]);
-  return iguais
-    ? `dividido em ${nParcelas(lista.length)} parcelas de ${moedaComExtenso(lista[0]!)}`
-    : `dividido em ${nParcelas(lista.length)} parcelas, sendo ${nParcelas(lista.length - 1)} de ${moedaComExtenso(lista[0]!)} e a última de ${moedaComExtenso(lista[lista.length - 1]!)}`;
+  if (lista.length === 1) return `em parcela única, com vencimento em ${fmtData(lista[0]!.vencimento)}`;
+  const valores = lista.map((p) => p.valor);
+  if (valores.every((v) => v === valores[0])) return `dividido em ${nParcelas(lista.length)} parcelas de ${moedaComExtenso(valores[0]!)}`;
+  if (valores.slice(0, -1).every((v) => v === valores[0])) {
+    return `dividido em ${nParcelas(lista.length)} parcelas, sendo ${nParcelas(lista.length - 1)} de ${moedaComExtenso(valores[0]!)} e a última de ${moedaComExtenso(valores[valores.length - 1]!)}`;
+  }
+  return `dividido em ${nParcelas(lista.length)} parcelas de valores distintos, conforme o cronograma`;
 }
 
 function cronograma(d: DadosContrato, rotuloPrincipal: string, rotuloMensal: string): { cabecalho: string[]; linhas: string[][] } {
-  const lista = parcelasPrincipal(d.principalValor - entradaDe(d), d.principalParcelas);
+  const lista = parcelasDoContrato(d);
   const linhas: string[][] = [];
   const temMensal = d.mensalidadeValor > 0;
   if (entradaDe(d) > 0) linhas.push([fmtData(d.entradaData), moedaBR(entradaDe(d)), "—", d.entradaPaga ? "Entrada paga" : "Entrada"]);
-  lista.forEach((v, i) => {
-    const data = addMeses(d.principalPrimeiroVencimento, i);
-    const mensal = temMensal && data >= d.mensalidadeInicio;
+  lista.forEach((p, i) => {
+    const mensal = temMensal && p.vencimento >= d.mensalidadeInicio;
     linhas.push([
-      fmtData(data),
-      moedaBR(v),
+      fmtData(p.vencimento),
+      moedaBR(p.valor),
       temMensal ? (mensal ? moedaBR(d.mensalidadeValor) : "Isenta") : "—",
-      mensal ? `Total de ${moedaBR(v + d.mensalidadeValor)}` : `${i + 1}ª parcela`,
+      mensal ? `Total de ${moedaBR(p.valor + d.mensalidadeValor)}` : `${i + 1}ª parcela`,
     ]);
   });
   if (temMensal) {
-    const proxima = lista.length ? addMeses(addMeses(d.principalPrimeiroVencimento, lista.length - 1), 1) : d.mensalidadeInicio;
+    const ultima = lista.length ? lista[lista.length - 1]!.vencimento : null;
+    const proxima = ultima ? addMeses(ultima, 1) : d.mensalidadeInicio;
     const inicio = proxima > d.mensalidadeInicio ? proxima : d.mensalidadeInicio;
     linhas.push([`A partir de ${fmtData(inicio)}`, lista.length ? "Quitado" : "—", moedaBR(d.mensalidadeValor), "Cobrança mensal continuada"]);
   }
@@ -330,7 +362,7 @@ export function gerarContrato(chave: ChaveModelo, dados: DadosContrato): Documen
   if (d.clausulasExtras.trim()) ids.splice(ids.indexOf("foro"), 0, "extras");
   const num = (id: IdClausula) => ids.indexOf(id) + 1;
   const produto = listaE(chaves.map((k) => MODELOS[k].produto));
-  const lista = parcelasPrincipal(d.principalValor - entradaDe(d), d.principalParcelas);
+  const lista = parcelasDoContrato(d);
   const temPrincipal = d.principalValor > 0;
   const temMensal = d.mensalidadeValor > 0;
   const fimMinimo = d.periodoMinimoMeses > 0 ? diaAnterior(addMeses(d.mensalidadeInicio, d.periodoMinimoMeses)) : "";

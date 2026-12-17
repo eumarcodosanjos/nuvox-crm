@@ -114,6 +114,13 @@ function FiltroPeriodo({ valor, aoMudar }: { valor: Periodo; aoMudar: (p: Period
   );
 }
 
+function detalheCusto(dados: DashboardKpis, filtrado: boolean) {
+  const base = dados.custoMensal.avulsas > 0
+    ? `inclui ${moeda(dados.custoMensal.avulsas)} avulsos deste mês`
+    : "mensal + anual ÷ 12";
+  return filtrado ? `${base} · custo da empresa` : base;
+}
+
 function Indicadores({ periodo, tituloPeriodo }: { periodo: Periodo; tituloPeriodo: string }) {
   const [produto] = useProdutoSelecionado();
   const { data, isPending, isError, error, refetch } = useDashboardKpis(periodo, produto);
@@ -138,6 +145,18 @@ function Indicadores({ periodo, tituloPeriodo }: { periodo: Periodo; tituloPerio
       />
       <KpiCard
         carregando={isPending}
+        rotulo="Custo mensal"
+        valor={data && moeda(data.custoMensal.valor)}
+        detalhe={data && detalheCusto(data, produto != null)}
+      />
+      <KpiCard
+        carregando={isPending}
+        rotulo="Resultado líquido"
+        valor={data && <span className={data.resultadoLiquido < 0 ? "text-alerta" : undefined}>{moeda(data.resultadoLiquido)}</span>}
+        detalhe={produto != null ? "receita do filtro − custo da empresa" : "receita recorrente − custo mensal"}
+      />
+      <KpiCard
+        carregando={isPending}
         rotulo="Pipeline aberto"
         valor={data && moeda(data.pipelineAberto.valor)}
         detalhe={data && plural(data.pipelineAberto.negocios, "negócio em andamento", "negócios em andamento")}
@@ -147,7 +166,7 @@ function Indicadores({ periodo, tituloPeriodo }: { periodo: Periodo; tituloPerio
         destaque
         rotulo={`Fechado ${tituloPeriodo}`}
         valor={data && moeda(data.fechadoPeriodo.valor)}
-        detalhe={data && plural(data.fechadoPeriodo.negocios, "negócio fechado", "negócios fechados")}
+        detalhe={data && `${plural(data.fechadoPeriodo.negocios, "negócio fechado", "negócios fechados")} · implantação e avulso`}
       >
         {data && <MetaDegraus percentual={data.meta.percentual} meta={data.meta.valor} geral={produto != null} />}
       </KpiCard>
@@ -183,6 +202,18 @@ function IndicadoresCelular({
           detalhe: `por mês · ${plural(dados.receitaRecorrente.clientes, "cliente", "clientes")}`,
         },
         {
+          rotulo: "Custo mensal",
+          valor: moedaCurta(dados.custoMensal.valor),
+          completo: moeda(dados.custoMensal.valor),
+          detalhe: detalheCusto(dados, geral),
+        },
+        {
+          rotulo: "Resultado líquido",
+          valor: moedaCurta(dados.resultadoLiquido),
+          completo: moeda(dados.resultadoLiquido),
+          detalhe: geral ? "receita do filtro − custo da empresa" : "recorrente − custo",
+        },
+        {
           rotulo: "Pipeline aberto",
           valor: moedaCurta(dados.pipelineAberto.valor),
           completo: moeda(dados.pipelineAberto.valor),
@@ -192,7 +223,7 @@ function IndicadoresCelular({
           rotulo: `Fechado ${tituloPeriodo}`,
           valor: moedaCurta(dados.fechadoPeriodo.valor),
           completo: moeda(dados.fechadoPeriodo.valor),
-          detalhe: plural(dados.fechadoPeriodo.negocios, "negócio", "negócios"),
+          detalhe: `${plural(dados.fechadoPeriodo.negocios, "negócio", "negócios")} · sem mensal`,
           destaque: true,
         },
         {
@@ -203,7 +234,7 @@ function IndicadoresCelular({
         },
       ]
     : null;
-  return <IndicadoresCompactos celulas={celulas} meta={dados?.meta} geral={geral} carregando={carregando} quantidade={4} />;
+  return <IndicadoresCompactos celulas={celulas} meta={dados?.meta} geral={geral} carregando={carregando} quantidade={6} />;
 }
 
 function FunilEProdutos({ periodo }: { periodo: Periodo }) {

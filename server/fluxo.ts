@@ -3,7 +3,7 @@
  * respostas rápidas e limpeza da base (excluir e juntar duplicados).
  */
 import type { Etapa, RespostaRapida, Temperatura } from "../src/lib/tipos.js";
-import { consultar } from "./db.js";
+import { consultar, tabelaExiste } from "./db.js";
 import { ErroValidacao } from "./leads.js";
 import { etapaValida, moverNegocio } from "./pipeline.js";
 
@@ -187,6 +187,7 @@ export async function excluirLead(id: number) {
   }
   await consultar(`UPDATE prospectos SET lead_id = NULL, negocio_id = NULL WHERE lead_id = ? OR negocio_id IN (SELECT id FROM negocios WHERE lead_id = ?)`, [id, id]);
   await consultar(`DELETE FROM tarefas WHERE lead_id = ? OR negocio_id IN (SELECT id FROM negocios WHERE lead_id = ?)`, [id, id]);
+  if (await tabelaExiste("parcelas")) await consultar(`DELETE FROM parcelas WHERE lead_id = ?`, [id]);
   await consultar(`DELETE FROM mensagens_whatsapp WHERE lead_id = ?`, [id]);
   // Rascunho e "tratada" são por telefone. Sem mensagem nenhuma, não há conversa para o bot.
   await consultar(`DELETE FROM rascunhos_atendimento WHERE telefone NOT IN (SELECT telefone FROM mensagens_whatsapp)`);
@@ -280,7 +281,9 @@ export async function juntarLeads(manterId: number, corpo: unknown) {
   if (sets.length) await consultar(`UPDATE leads SET ${sets.join(", ")} WHERE id = ?`, [...valores, manterId]);
   await consultar(`UPDATE prospectos SET lead_id = ? WHERE lead_id = ?`, [manterId, removerId]);
 
-  for (const tabela of ["negocios", "mensagens_whatsapp", "licencas", "contratos", "campanha_envios", "tarefas", "campanha_email_envios", "contatos_lead"]) {
+  const tabelasLead = ["negocios", "mensagens_whatsapp", "licencas", "contratos", "campanha_envios", "tarefas", "campanha_email_envios", "contatos_lead"];
+  if (await tabelaExiste("parcelas")) tabelasLead.push("parcelas");
+  for (const tabela of tabelasLead) {
     await consultar(`UPDATE ${tabela} SET lead_id = ? WHERE lead_id = ?`, [manterId, removerId]);
   }
   await consultar(`DELETE FROM leads WHERE id = ?`, [removerId]);
@@ -308,7 +311,9 @@ async function unificarNegocios(leadId: number) {
     for (const n of lista) {
       if (n.id === fica.id) continue;
       await consultar(`UPDATE prospectos SET negocio_id = ? WHERE negocio_id = ?`, [fica.id, n.id]);
-      for (const tabela of ["propostas", "tarefas", "reunioes_kime", "contratos"]) {
+      const tabelasNegocio = ["propostas", "tarefas", "reunioes_kime", "contratos"];
+      if (await tabelaExiste("parcelas")) tabelasNegocio.push("parcelas");
+      for (const tabela of tabelasNegocio) {
         await consultar(`UPDATE ${tabela} SET negocio_id = ? WHERE negocio_id = ?`, [fica.id, n.id]);
       }
       await consultar(`DELETE FROM negocios WHERE id = ?`, [n.id]);

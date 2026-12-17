@@ -183,6 +183,13 @@
       "when": 1797700000000,
       "tag": "0025_funil_academia",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797800000000,
+      "tag": "0026_financeiro",
+      "breakpoints": true
     }
   ]
 }

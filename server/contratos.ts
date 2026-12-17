@@ -5,7 +5,7 @@
 import { consultar } from "./db.js";
 import { ErroFluxo } from "./fluxo.js";
 import { moverNegocio } from "./pipeline.js";
-import { addMeses, dadosPadrao, dataValida, diaAnterior, escopoPadrao, itensDe, type ChaveModelo, type DadosContrato, type ItemContrato } from "../src/lib/contratos/modelos.js";
+import { addMeses, dadosPadrao, dataValida, diaAnterior, escopoPadrao, itensDe, type ChaveModelo, type DadosContrato, type ItemContrato, type ParcelaCronograma } from "../src/lib/contratos/modelos.js";
 
 const MODELOS: ChaveModelo[] = ["sistemas", "academia", "combat", "govescolar"];
 const STATUS = ["rascunho", "aguardando", "assinado", "encerrado", "cancelado"] as const;
@@ -43,6 +43,19 @@ function limparItens(bruto: unknown): ItemContrato[] | undefined {
   return itens.length ? itens : undefined;
 }
 
+/** Parcelas com valor próprio. Lista vazia ou inválida volta ao rateio igual. */
+function limparParcelas(bruto: unknown): ParcelaCronograma[] | undefined {
+  if (!Array.isArray(bruto)) return undefined;
+  const lista: ParcelaCronograma[] = [];
+  for (const x of bruto.slice(0, 60)) {
+    const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+    const valor = inteiro(o.valor, 0, 100_000_000, 0);
+    const vencimento = typeof o.vencimento === "string" && dataValida(o.vencimento) ? o.vencimento : "";
+    if (valor > 0 && vencimento) lista.push({ valor, vencimento });
+  }
+  return lista.length ? lista : undefined;
+}
+
 /** Junta o que veio do navegador com os padrões do modelo, sem aceitar tipo errado nem campo fora do modelo. */
 export function limparDados(chave: ChaveModelo, bruto: unknown): DadosContrato {
   const p = dadosPadrao(chave);
@@ -61,6 +74,7 @@ export function limparDados(chave: ChaveModelo, bruto: unknown): DadosContrato {
     principalValor: itens ? soma("principalValor") : inteiro(b.principalValor, 0, 100_000_000, p.principalValor),
     principalParcelas: inteiro(b.principalParcelas, 1, 60, p.principalParcelas),
     principalPrimeiroVencimento: data(b.principalPrimeiroVencimento, p.principalPrimeiroVencimento),
+    parcelasCustomizadas: limparParcelas(b.parcelasCustomizadas),
     entradaValor: inteiro(b.entradaValor, 0, 100_000_000, 0),
     entradaData: data(b.entradaData, p.entradaData),
     entradaPaga: typeof b.entradaPaga === "boolean" ? b.entradaPaga : p.entradaPaga,
