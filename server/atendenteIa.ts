@@ -49,7 +49,8 @@ export async function definirIa(ativo: boolean) {
   return { ativo };
 }
 
-const chavePausa = (telefone: string) => `ia_pausa:${telefone}`;
+export const PREFIXO_PAUSA_IA = "ia_pausa:";
+const chavePausa = (telefone: string) => `${PREFIXO_PAUSA_IA}${telefone}`;
 
 /** Silencia a IA nesta conversa por algumas horas. */
 export async function pausarIa(telefone: string, horas: number, motivo: string) {
@@ -57,14 +58,26 @@ export async function pausarIa(telefone: string, horas: number, motivo: string) 
   await gravar(chavePausa(telefone), JSON.stringify({ ate, motivo: motivo.slice(0, 200) }));
 }
 
-async function pausada(telefone: string): Promise<boolean> {
-  const bruto = await ler(chavePausa(telefone));
-  if (!bruto) return false;
+/** Lê o JSON gravado por `pausarIa`. Não liga a IA. */
+export function lerPausa(bruto: string | null, agora = Date.now()): { pausada: boolean; ate: string | null; motivo: string | null } {
+  if (!bruto) return { pausada: false, ate: null, motivo: null };
   try {
-    return Date.parse((JSON.parse(bruto) as { ate: string }).ate) > Date.now();
+    const dados = JSON.parse(bruto) as { ate?: unknown; motivo?: unknown };
+    const ate = typeof dados.ate === "string" ? dados.ate : null;
+    const motivo = typeof dados.motivo === "string" ? dados.motivo : null;
+    const pausada = !!ate && !Number.isNaN(Date.parse(ate)) && Date.parse(ate) > agora;
+    return { pausada, ate: pausada ? ate : null, motivo: pausada ? motivo : null };
   } catch {
-    return false;
+    return { pausada: false, ate: null, motivo: null };
   }
+}
+
+export async function estadoPausaIa(telefone: string) {
+  return lerPausa(await ler(chavePausa(telefone)));
+}
+
+async function pausada(telefone: string): Promise<boolean> {
+  return (await estadoPausaIa(telefone)).pausada;
 }
 
 /** Conta uma resposta da IA para este número; false quando já bateu o teto das últimas 24 h. */

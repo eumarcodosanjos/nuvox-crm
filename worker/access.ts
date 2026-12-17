@@ -12,6 +12,8 @@
  *   PROSPECCAO_AUD       AUD da aplicação "Nuvox CRM · Prospecção (Grok Bot)", só nas rotas /api/prospeccao/*
  *   PROSPECCAO_TOKEN_ID  Client ID do Service Token, igual ao common_name do JWT
  *                        (ex.: 69f955e5444bea86708a574f356b6be5.access). Não é o UUID do token.
+ *   ATENDIMENTO_AUD      AUD da aplicação "Nuvox CRM · Atendimento (Grok Bot)", só nas rotas /api/atendimento/*
+ *   ATENDIMENTO_TOKEN_ID Client ID do Service Token do Atendimento (common_name). Não é o Client Secret.
  */
 type Jwk = JsonWebKey & { kid?: string };
 type Resultado = { ok: true; email: string | null; servico: string | null } | { ok: false; status: number; motivo: string };

@@ -14,12 +14,15 @@
  * Rotas da Central (/api/integracoes/central/*): somente o Service Token "Central Nuvox".
  * Rotas da Prospecção (/api/prospeccao/*): somente o Service Token "Grok Bot Prospecção"
  *   (AUD próprio em PROSPECCAO_AUD, no mesmo esquema de vários AUDs do Access).
+ * Rotas do Atendimento (/api/atendimento/*): somente o Service Token "Grok Bot Atendimento"
+ *   (AUD próprio em ATENDIMENTO_AUD). Esse token não entra no resto do CRM.
  * Porta interna da Central: a WorkerEntrypoint "CentralIntegracao" (RPC por service binding).
  */
 import { definirAmbiente } from "../server/config.js";
 import { tratar } from "../server/rotas.js";
 import { autorizarCRM } from "./auth.js";
 import { accessConfigurado, verificarAccess } from "./access.js";
+import { autorizarRotaServico, pessoaPodeUsarCrm, rotaDeServico } from "./portoes.js";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { ErroValidacao } from "../server/leads.js";
 import { ErroLimite, contarChamada, listarRefs, receberLead, receberTarefa, registrarCiclo, resumo } from "../server/central.js";
@@ -63,25 +66,12 @@ export default {
 
     const rota = url.pathname.replace(/^\/api\/+/, "/api/").replace(/\/+$/, "");
 
-    // ── Central Nuvox: só o Service Token "Central Nuvox", e só nestas rotas ──
-    if (rota.startsWith("/api/integracoes/central/")) {
-      const acesso = await verificarAccess(request, env);
-      const idCentral = typeof env.CENTRAL_TOKEN_ID === "string" ? env.CENTRAL_TOKEN_ID.trim() : "";
-      if (!acesso.ok) return negar(acesso.status, acesso.motivo);
-      if (!idCentral || acesso.servico !== idCentral) return negar(403, "Somente o token da Central Nuvox usa estas rotas.");
-      return tratar(request);
-    }
-
-    // ── Prospecção: só o Service Token "Grok Bot Prospecção", e só nestas rotas ──
-    // PROSPECCAO_TOKEN_ID é o Client ID (common_name, termina em .access), não o UUID do token.
-    // O AUD da aplicação "Nuvox CRM · Prospecção (Grok Bot)" não vale no resto do CRM.
-    if (rota.startsWith("/api/prospeccao/")) {
-      const acesso = await verificarAccess(request, env, typeof env.PROSPECCAO_AUD === "string" ? env.PROSPECCAO_AUD : "");
-      const idBot = typeof env.PROSPECCAO_TOKEN_ID === "string" ? env.PROSPECCAO_TOKEN_ID.trim() : "";
-      const idCentral = typeof env.CENTRAL_TOKEN_ID === "string" ? env.CENTRAL_TOKEN_ID.trim() : "";
-      if (!acesso.ok) return negar(acesso.status, acesso.motivo);
-      if (idBot && idCentral && idBot === idCentral) return negar(503, "PROSPECCAO_TOKEN_ID não pode ser o token da Central.");
-      if (!idBot || acesso.servico !== idBot) return negar(403, "Somente o token da Prospecção usa estas rotas.");
+    // ── Central, Prospecção e Atendimento: cada uma só com o próprio Service Token ──
+    // O *_TOKEN_ID é o Client ID (common_name, termina em .access), não o UUID do token.
+    // O AUD de cada bot só entra na rota dele e não vale no resto do CRM.
+    if (rotaDeServico(rota)) {
+      const decisao = await autorizarRotaServico(request, env, rota);
+      if (decisao.tipo !== "liberar") return negar(decisao.tipo === "negar" ? decisao.status : 403, decisao.tipo === "negar" ? decisao.motivo : "Acesso negado.");
       return tratar(request);
     }
 
@@ -99,7 +89,8 @@ export default {
     if (rota === "/api/auth/logout") return Response.redirect(`${url.origin}/cdn-cgi/access/logout`, 302);
     const acesso = await verificarAccess(request, env);
     if (!acesso.ok) return negar(acesso.status, acesso.motivo);
-    if (!acesso.email) return negar(403, "Este acesso não pode usar o CRM."); // Service Token fora da Central e da Prospecção
+    const pessoa = pessoaPodeUsarCrm(acesso);
+    if (!pessoa.ok) return negar(pessoa.status, pessoa.motivo);
     if (!["GET", "HEAD"].includes(request.method) && request.headers.get("Origin") !== url.origin) {
       return negar(403, "Origem da solicitação inválida.");
     }

@@ -214,8 +214,16 @@ export interface MensagemWhatsapp {
   status: StatusWhatsapp;
   erro: string | null;
   criadoEm: string;
+  /** 'agente' quando o Grok Bot Atendimento enviou. Ausente ou null nas outras. */
+  origem?: "agente" | null;
   /** Só na resposta do envio de modelo: número em que a Meta entregou (pode vir sem o 9º dígito). */
   telefone?: string;
+}
+
+/** Resposta sugerida pelo Grok Bot, ainda não enviada. */
+export interface RascunhoAtendimento {
+  texto: string;
+  atualizadoEm: string;
 }
 
 /** Uma linha da lista de conversas (uma por telefone). */
@@ -238,6 +246,8 @@ export interface ConversaWhatsapp {
   /** Até quando dá para responder com texto livre (24 h depois da última mensagem do cliente). */
   janelaAteEm: string | null;
   janelaAberta: boolean;
+  /** Rascunho do Grok Bot esperando aprovação. Null quando não há. */
+  rascunho: RascunhoAtendimento | null;
 }
 
 /** Modelo de mensagem aprovado pela Meta (para iniciar conversa fora da janela de 24 h). */

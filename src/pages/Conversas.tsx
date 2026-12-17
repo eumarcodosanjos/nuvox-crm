@@ -33,6 +33,7 @@ import { RespostasRapidas, preencherResposta } from "@/components/whatsapp/Respo
 import { useRespostas } from "@/hooks/useFluxo";
 import { AvisosCelular } from "@/components/whatsapp/AvisosCelular";
 import { LinkWhatsapp } from "@/components/whatsapp/LinkWhatsapp";
+import { RascunhoAtendimento } from "@/components/whatsapp/RascunhoAtendimento";
 import { useLead } from "@/hooks/useLeads";
 import {
   useContatoParaLead,
@@ -147,6 +148,7 @@ export default function Conversas() {
         .slice(0, 8),
     [conversas],
   );
+  const rascunhos = useMemo(() => (conversas ?? []).filter((c) => c.rascunho), [conversas]);
 
   const aberta = conversas?.find((c) => c.telefone === telefone) ?? null;
   const pilulas = [
@@ -257,6 +259,26 @@ export default function Conversas() {
                 </li>
               ))}
             </ul>
+          </div>
+        )}
+
+        {rascunhos.length > 0 && (
+          <div className="mx-4 mb-2 rounded-[12px] border border-borda bg-podio p-3 sm:mx-5">
+            <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.1em] text-limao">Rascunhos do Grok Bot</p>
+            <ul className="flex flex-col gap-0.5">
+              {rascunhos.slice(0, 8).map((c) => (
+                <li key={c.telefone}>
+                  <Link
+                    to={`/conversas/${c.telefone}${sufixo}`}
+                    className="flex min-h-11 items-center gap-2 rounded-[10px] px-1 text-sm hover:bg-[#1C2214]"
+                  >
+                    <span className="min-w-0 flex-1 truncate font-semibold text-tatame">{nomeDa(c)}</span>
+                    <span className="shrink-0 text-[11px] font-bold text-limao">Aprovar</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            {rascunhos.length > 8 && <p className="mt-1 text-xs text-apoio">E mais {rascunhos.length - 8}.</p>}
           </div>
         )}
 
@@ -422,6 +444,12 @@ function ItemConversa({ conversa: c, ativa, sufixo }: { conversa: ConversaWhatsa
             {c.ultimaDirecao === "saida" ? "Você: " : ""}
             {previa || "—"}
           </span>
+          {c.rascunho && (
+            <span className="shrink-0 rounded-[999px] bg-limao/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-limao">
+              <span className="sr-only">Rascunho do Grok Bot pendente. </span>
+              Rascunho
+            </span>
+          )}
           {c.naoLidas > 0 && (
             <span className="num ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-[999px] bg-limao px-1.5 text-[11px] font-bold text-podio">
               <span className="sr-only">Não lidas: </span>
@@ -536,6 +564,8 @@ function Conversa({
           <div ref={fimRef} />
         </div>
 
+        {conversa?.rascunho && <RascunhoAtendimento telefone={telefone} rascunho={conversa.rascunho} janelaAberta={janelaAberta} />}
+
         {/* Resposta: livre na janela de 24 h; fora dela, só com modelo aprovado */}
         {janelaAberta ? (
           <Composer telefone={telefone} produtoId={conversa?.produtoId ?? null} nome={conversa?.leadNome ?? null} />
@@ -578,6 +608,7 @@ function Balao({ mensagem: m }: { mensagem: MensagemWhatsapp }) {
         m.status === "falhou" && "ring-1 ring-alerta",
       )}
     >
+      {minha && m.origem === "agente" && <p className="mb-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-podio/70">Grok Bot</p>}
       <MidiaWhatsapp mensagem={m} />
       {m.temMidia
         ? m.texto && m.tipo !== "document" && <p className="mt-1 whitespace-pre-wrap break-words text-sm"><TextoComLinks texto={m.texto} /></p>

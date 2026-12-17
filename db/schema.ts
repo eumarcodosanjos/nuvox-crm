@@ -261,14 +261,34 @@ export const mensagensWhatsapp = sqliteTable(
     criado_em: text("criado_em").notNull().default(agora),
     /** Mensagem recebida já vista no CRM. */
     lida_no_crm: integer("lida_no_crm", { mode: "boolean" }).notNull().default(false),
+    /** 'agente' quando o Grok Bot Atendimento enviou (direto ou rascunho aprovado). Null = CRM, menu ou IA interna. */
+    origem: text("origem"),
   },
   (t) => [
     index("mensagens_whatsapp_telefone_idx").on(t.telefone, t.criado_em),
     index("mensagens_whatsapp_lead_idx").on(t.lead_id),
     check("mensagens_whatsapp_direcao_check", sql`${t.direcao} IN (${lista(DIRECOES_WHATSAPP)})`),
     check("mensagens_whatsapp_status_check", sql`${t.status} IN (${lista(STATUS_WHATSAPP)})`),
+    check("mensagens_whatsapp_origem_check", sql`${t.origem} IS NULL OR ${t.origem} IN ('agente')`),
   ],
 );
+
+/** Resposta sugerida pelo Grok Bot Atendimento, uma por telefone, até o Marco aprovar, editar ou descartar. */
+export const rascunhosAtendimento = sqliteTable("rascunhos_atendimento", {
+  telefone: text("telefone").primaryKey().notNull(),
+  texto: text("texto").notNull(),
+  atualizado_em: text("atualizado_em").notNull().default(agora),
+});
+
+/**
+ * Conversa que o Grok Bot (ou o Marco, pela API) marcou como tratada.
+ * Vale até a mensagem indicada: uma mensagem nova do cliente volta para a fila.
+ */
+export const atendimentoTratado = sqliteTable("atendimento_tratado", {
+  telefone: text("telefone").primaryKey().notNull(),
+  mensagem_id: integer("mensagem_id").notNull().references(() => mensagensWhatsapp.id, { onDelete: "cascade" }),
+  tratado_em: text("tratado_em").notNull().default(agora),
+});
 
 /**
  * Últimos avisos que chegaram no webhook do WhatsApp (diagnóstico na tela de Conversas).

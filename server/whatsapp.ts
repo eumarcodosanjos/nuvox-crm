@@ -24,6 +24,15 @@ import { avisarNovaMensagem } from "./push.js";
 
 const VERSAO_PADRAO = "v27.0";
 const JANELA_MS = 24 * 60 * 60 * 1000;
+
+/** Janela de 24 h a partir da última mensagem do cliente. `ultimaEntrada` é ISO UTC ou null. */
+export function situacaoJanela(ultimaEntrada: string | null, agora = Date.now()): { aberta: boolean; ateEm: string | null } {
+  if (!ultimaEntrada) return { aberta: false, ateEm: null };
+  const ms = Date.parse(ultimaEntrada);
+  if (Number.isNaN(ms)) return { aberta: false, ateEm: null };
+  const ate = ms + JANELA_MS;
+  return { aberta: ate > agora, ateEm: new Date(ate).toISOString() };
+}
 const encoder = new TextEncoder();
 
 export class ErroWhatsapp extends Error {
@@ -581,7 +590,7 @@ function chaveTelefone(texto: string): string | null {
  * Telefone da Meta (5549999999999) no formato do CRM: (49) 99999-9999.
  * Celular que a Meta manda sem o 9 extra (554988887777) ganha o 9 de volta.
  */
-function telefoneDoCrm(waId: string): string {
+export function telefoneDoCrm(waId: string): string {
   if (!waId.startsWith("55")) return `+${waId}`;
   let d = waId.slice(2);
   if (d.length === 10 && "6789".includes(d[2]!)) d = d.slice(0, 2) + "9" + d.slice(2);
@@ -701,11 +710,14 @@ export async function listarConversas(): Promise<ConversaWhatsapp[]> {
     produto_id: number | null;
     produto: string | null;
     produto_cor: string | null;
+    rascunho_texto: string | null;
+    rascunho_em: string | null;
   }>(
     `SELECT t.telefone, t.ultima_em, t.ultima_entrada, t.nao_lidas,
             u.texto AS ultimo_texto, u.tipo AS ultimo_tipo, u.direcao AS ultima_direcao,
             l.id AS lead_id, l.nome AS lead_nome, l.organizacao,
-            pr.id AS produto_id, pr.nome AS produto, pr.cor AS produto_cor
+            pr.id AS produto_id, pr.nome AS produto, pr.cor AS produto_cor,
+            ra.texto AS rascunho_texto, ra.atualizado_em AS rascunho_em
        FROM (SELECT telefone,
                     max(criado_em) AS ultima_em,
                     max(CASE WHEN direcao = 'entrada' THEN criado_em END) AS ultima_entrada,
@@ -719,27 +731,32 @@ export async function listarConversas(): Promise<ConversaWhatsapp[]> {
        LEFT JOIN negocios n ON n.id = (
             SELECT id FROM negocios WHERE lead_id = l.id ORDER BY created_at DESC, id DESC LIMIT 1)
        LEFT JOIN produtos pr ON pr.id = n.produto_id
+       LEFT JOIN rascunhos_atendimento ra ON ra.telefone = t.telefone
       ORDER BY t.ultima_em DESC
       LIMIT 300`,
   );
   const agora = Date.now();
-  return linhas.map((c) => ({
-    telefone: c.telefone,
-    telefoneFormatado: telefoneDoCrm(c.telefone),
-    leadId: c.lead_id,
-    leadNome: c.lead_nome,
-    organizacao: c.organizacao,
-    produtoId: c.produto_id,
-    produto: c.produto,
-    produtoCor: c.produto_cor,
-    ultimaEm: c.ultima_em,
-    ultimoTexto: c.ultimo_texto,
-    ultimoTipo: c.ultimo_tipo,
-    ultimaDirecao: c.ultima_direcao,
-    naoLidas: Number(c.nao_lidas) || 0,
-    janelaAteEm: c.ultima_entrada ? new Date(Date.parse(c.ultima_entrada) + JANELA_MS).toISOString() : null,
-    janelaAberta: c.ultima_entrada ? Date.parse(c.ultima_entrada) + JANELA_MS > agora : false,
-  }));
+  return linhas.map((c) => {
+    const janela = situacaoJanela(c.ultima_entrada, agora);
+    return {
+      telefone: c.telefone,
+      telefoneFormatado: telefoneDoCrm(c.telefone),
+      leadId: c.lead_id,
+      leadNome: c.lead_nome,
+      organizacao: c.organizacao,
+      produtoId: c.produto_id,
+      produto: c.produto,
+      produtoCor: c.produto_cor,
+      ultimaEm: c.ultima_em,
+      ultimoTexto: c.ultimo_texto,
+      ultimoTipo: c.ultimo_tipo,
+      ultimaDirecao: c.ultima_direcao,
+      naoLidas: Number(c.nao_lidas) || 0,
+      janelaAteEm: janela.ateEm,
+      janelaAberta: janela.aberta,
+      rascunho: c.rascunho_texto != null && c.rascunho_em != null ? { texto: c.rascunho_texto, atualizadoEm: c.rascunho_em } : null,
+    };
+  });
 }
 
 export async function mensagensDaConversa(telefone: string): Promise<MensagemWhatsapp[]> {
@@ -752,8 +769,9 @@ export async function mensagensDaConversa(telefone: string): Promise<MensagemWha
     status: StatusWhatsapp;
     erro: string | null;
     criado_em: string;
+    origem: string | null;
   }>(
-    `SELECT id, direcao, tipo, texto, midia_id, status, erro, criado_em
+    `SELECT id, direcao, tipo, texto, midia_id, status, erro, criado_em, origem
        FROM (SELECT * FROM mensagens_whatsapp WHERE telefone = ? ORDER BY criado_em DESC, id DESC LIMIT 300)
       ORDER BY criado_em ASC, id ASC`,
     [telefone],
@@ -767,6 +785,7 @@ export async function mensagensDaConversa(telefone: string): Promise<MensagemWha
     status: m.status,
     erro: m.erro,
     criadoEm: m.criado_em,
+    origem: m.origem === "agente" ? "agente" : null,
   }));
 }
 
@@ -1068,18 +1087,19 @@ export async function salvarEnviada(
   tipo: string,
   texto: string | null,
   midiaId: string | null = null,
+  origem: "agente" | null = null,
 ): Promise<MensagemWhatsapp> {
   const [salva] = await consultar<{ id: number; criado_em: string }>(
-    `INSERT INTO mensagens_whatsapp (wamid, lead_id, telefone, direcao, tipo, texto, status, lida_no_crm, midia_id)
-     VALUES (?, ?, ?, 'saida', ?, ?, 'enviada', 1, ?)
+    `INSERT INTO mensagens_whatsapp (wamid, lead_id, telefone, direcao, tipo, texto, status, lida_no_crm, midia_id, origem)
+     VALUES (?, ?, ?, 'saida', ?, ?, 'enviada', 1, ?, ?)
      RETURNING id, criado_em`,
-    [wamid, leadId, telefone, tipo, texto, midiaId],
+    [wamid, leadId, telefone, tipo, texto, midiaId, origem],
   );
-  return { id: salva!.id, direcao: "saida", tipo, texto, status: "enviada", erro: null, criadoEm: salva!.criado_em, temMidia: !!midiaId };
+  return { id: salva!.id, direcao: "saida", tipo, texto, status: "enviada", erro: null, criadoEm: salva!.criado_em, temMidia: !!midiaId, origem };
 }
 
 /** Responde com texto livre. Só dentro da janela de 24 h aberta pela última mensagem do cliente. */
-export async function enviarTexto(telefone: string, corpo: unknown): Promise<MensagemWhatsapp> {
+export async function enviarTexto(telefone: string, corpo: unknown, opcoes?: { origem?: "agente" | null }): Promise<MensagemWhatsapp> {
   const texto = typeof (corpo as { texto?: unknown })?.texto === "string" ? (corpo as { texto: string }).texto.trim() : "";
   if (!texto) throw new ErroWhatsapp("Escreva a mensagem.", 400);
   if (texto.length > 4096) throw new ErroWhatsapp("Mensagem longa demais (máximo de 4.096 caracteres).", 400);
@@ -1088,7 +1108,7 @@ export async function enviarTexto(telefone: string, corpo: unknown): Promise<Men
   const corpoFinal = await aplicarLinks(texto, telefone, janela.leadId);
   const wamid = await enviarParaMeta(telefone, { type: "text", text: { body: corpoFinal, preview_url: false } });
   await pausarIa(telefone, 12, "a equipe respondeu").catch(() => {});
-  return salvarEnviada(wamid, janela.leadId, telefone, "text", corpoFinal);
+  return salvarEnviada(wamid, janela.leadId, telefone, "text", corpoFinal, null, opcoes?.origem === "agente" ? "agente" : null);
 }
 
 /** Limites da Meta por formato (em bytes). */
