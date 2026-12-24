@@ -8,7 +8,9 @@ export function usePipeline() {
   return useQuery({
     queryKey: CHAVE,
     queryFn: () => api<NegocioPipeline[]>("pipeline"),
-    refetchInterval: 60_000,
+    // Sem relógio e sem recarregar ao voltar para a aba: cada carga lê ~150 mil linhas do D1,
+    // e o limite diário é dividido por todos os apps da conta. Atualiza ao abrir a tela e ao mexer em algo.
+    refetchOnWindowFocus: false,
   });
 }
 
